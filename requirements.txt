@@ -17,7 +17,7 @@ anthropic>=0.25.0             # Claude backup reporter (optional)
 
 # ── Data & ML Utilities ───────────────────────────────────────────────────────
 scikit-learn>=1.3.2           # Metrics: AUC, F1, confusion matrix
-pandas>=2.1.3
+pandas>=3.1.1
 scipy>=1.11.4
 matplotlib>=3.8.2
 seaborn>=0.13.0
