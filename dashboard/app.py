@@ -1,15 +1,21 @@
-import streamlit as st
-import os
 import io
-from PIL import Image
+import os
+import traceback
+
+import numpy as np
+import streamlit as st
 from dotenv import load_dotenv
+from PIL import Image
+
+from inference.gradcam import GradCAM, overlay_heatmap
+from inference.predictor import ChestXrayPredictor
 
 # ─── Page Config ─────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="ChestX-Ray AI | Clinical Dashboard",
     page_icon="🫁",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
 # ─── Load Environment ─────────────────────────────────────────────────────────
@@ -179,44 +185,22 @@ section[data-testid="stSidebar"] h3 { color: #38bdf8 !important; }
     border-radius: 50%;
     margin-right: 6px;
 }
-.status-dot.green { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
-.status-dot.red { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.status-dot.green { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.status-dot.red { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
 
 /* ── Buttons ── */
 .stButton > button {
-    background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%) !important;
-    color: white !important;
-    border: none !important;
-    border-radius: 12px !important;
-    padding: 14px 28px !important;
-    font-weight: 600 !important;
-    font-size: 0.95rem !important;
-    width: 100% !important;
-    transition: all 0.3s ease !important;
-    box-shadow: 0 4px 20px rgba(14,165,233,0.25) !important;
-    letter-spacing: 0.3px !important;
+    width: 100%;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 24px;
+    font-weight: 600;
+    transition: all 0.2s ease;
 }
-.stButton > button:hover {
-    transform: translateY(-2px) !important;
-    box-shadow: 0 8px 28px rgba(14,165,233,0.4) !important;
-}
+.stButton > button:hover { opacity: 0.92; transform: translateY(-1px); }
 
-/* ── Upload Area ── */
-[data-testid="stFileUploader"] {
-    background: rgba(15,23,42,0.6) !important;
-    border: 2px dashed rgba(56,189,248,0.25) !important;
-    border-radius: 14px !important;
-    padding: 10px !important;
-}
-[data-testid="stFileUploader"]:hover {
-    border-color: rgba(56,189,248,0.5) !important;
-}
-
-/* ── Headers ── */
-h1, h2, h3 { color: #f1f5f9 !important; font-weight: 600 !important; }
-h2 { font-size: 1.1rem !important; }
-
-/* ── Divider ── */
 hr { border-color: rgba(255,255,255,0.07) !important; }
 
 /* ── Spinner / Info / Alerts ── */
@@ -269,14 +253,14 @@ with st.sidebar:
         "**Analysis Mode**",
         ["⚡ Gemini Vision (Fast)", "🔬 Full System (Local + Gemini)"],
         index=0,
-        help="Fast mode uses Gemini API only. Full mode adds local DenseNet121 + Grad-CAM."
+        help="Fast mode uses Gemini API only. Full mode adds local DenseNet121 + Grad-CAM.",
     )
 
     st.markdown("<hr style='border-color:rgba(56,189,248,0.1)'>", unsafe_allow_html=True)
     enable_detection = st.checkbox(
         "🎯 Object Detection",
         value=True,
-        help="Draw bounding boxes around detected abnormalities (Roboflow)."
+        help="Draw bounding boxes around detected abnormalities (Roboflow).",
     )
 
     st.markdown("<hr style='border-color:rgba(56,189,248,0.1)'>", unsafe_allow_html=True)
@@ -285,29 +269,38 @@ with st.sidebar:
     api_ok = bool(os.getenv("GEMINI_API_KEY"))
     dot_class = "green" if api_ok else "red"
     status_text = "Connected" if api_ok else "Disconnected"
-    st.markdown(f"""
+    st.markdown(
+        f"""
     <div style='font-size:0.82rem; color:#94a3b8; margin-bottom:6px;'>API Status</div>
     <div style='font-size:0.9rem;'>
         <span class='status-dot {dot_class}'></span>
         <span style='color:{"#22c55e" if api_ok else "#ef4444"};font-weight:600;'>Gemini {status_text}</span>
     </div>
-    """, unsafe_allow_html=True)
+    """,
+        unsafe_allow_html=True,
+    )
 
     st.markdown("<br><br>", unsafe_allow_html=True)
-    st.markdown("""
+    st.markdown(
+        """
     <div style='font-size:0.7rem; color:#334155; text-align:center;'>
-    v1.0 Gold Release · PyTorch · Streamlit
-    </div>""", unsafe_allow_html=True)
+    Research Prototype · PyTorch · Streamlit
+    </div>""",
+        unsafe_allow_html=True,
+    )
 
 
 # ─── Hero Banner ─────────────────────────────────────────────────────────────
-st.markdown("""
+st.markdown(
+    """
 <div class="hero-banner">
-    <div class="hero-badge">🏥 CLINICAL AI DASHBOARD</div>
+    <div class="hero-badge">🏥 CLINICAL AI DASHBOARD (RESEARCH PROTOTYPE)</div>
     <h1 class="hero-title">ChestX-Ray Diagnostic Intelligence</h1>
-    <p class="hero-subtitle">Triple-AI Pipeline · DenseNet121 · Roboflow OD · Gemini 1.5 Flash</p>
+    <p class="hero-subtitle">Triple-AI Pipeline · DenseNet121 + Grad-CAM · Roboflow OD · Gemini Vision</p>
 </div>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 # ─── Main Layout ─────────────────────────────────────────────────────────────
@@ -319,7 +312,7 @@ with col1:
     uploaded_file = st.file_uploader(
         "Drop Chest X-Ray here",
         type=["jpg", "jpeg", "png"],
-        label_visibility="collapsed"
+        label_visibility="collapsed",
     )
 
     if uploaded_file:
@@ -328,150 +321,197 @@ with col1:
         st.markdown("<br>", unsafe_allow_html=True)
         analyze_btn = st.button("🚀 Run Full Analysis")
     else:
-        st.markdown("""
+        analyze_btn = False
+        st.markdown(
+            """
         <div style='text-align:center; padding:60px 20px; color:#334155;'>
             <div style='font-size:3rem;'>🫁</div>
             <div style='margin-top:12px; font-size:0.9rem;'>Upload a Chest X-Ray to begin</div>
             <div style='font-size:0.75rem; margin-top:6px;'>Supports JPG, JPEG, PNG</div>
         </div>
-        """, unsafe_allow_html=True)
+        """,
+            unsafe_allow_html=True,
+        )
 
 
 # ── Right: Results ────────────────────────────────────────────────────────────
 with col2:
     st.markdown('<div class="card-title">📋 Diagnostic Findings</div>', unsafe_allow_html=True)
 
-    if uploaded_file and 'analyze_btn' in locals() and analyze_btn:
-
+    if uploaded_file and analyze_btn:
         results = {}
+        predictor = None
+        top_disease = None
 
         # ── 1. Local Model ────────────────────────────────────────────────────
         if "Full System" in analysis_mode:
-            with st.spinner("Running local DenseNet121 inference..."):
+            with st.spinner("Loading local DenseNet121 classifier..."):
                 try:
-                    from inference.predictor import ChestXrayPredictor
-                    predictor = ChestXrayPredictor()
-                    results = predictor.predict(uploaded_file)
-                    top_disease = predictor.get_top_class(results)
-                    confidence = results[top_disease]
+                    weights_path = os.getenv(
+                        "MODEL_WEIGHTS_PATH",
+                        "models/weights/best_densenet121.pth",
+                    )
+                    predictor = ChestXrayPredictor(
+                        model_path=weights_path if os.path.isfile(weights_path) else None
+                    )
 
-                    st.markdown(f"""
-                    <div class="metric-row">
-                        <div class="metric-chip">
-                            <div class="metric-chip-value">{confidence:.0%}</div>
-                            <div class="metric-chip-label">Confidence</div>
-                        </div>
-                        <div class="metric-chip">
-                            <div class="metric-chip-value">{len(results)}</div>
-                            <div class="metric-chip-label">Pathologies Checked</div>
-                        </div>
-                        <div class="metric-chip">
-                            <div class="metric-chip-value" style="font-size:0.9rem">{top_disease[:10]}</div>
-                            <div class="metric-chip-label">Top Finding</div>
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    if not predictor.weights_loaded:
+                        st.warning(
+                            f"⚠️ No trained model checkpoint found at '{weights_path}'. "
+                            "Local 5-class predictions and Grad-CAM heatmaps are disabled "
+                            "(placeholder-only mode) until trained weights are supplied."
+                        )
+                    else:
+                        results = predictor.predict(uploaded_file)
+                        top_disease = predictor.get_top_class(results)
+                        confidence = results[top_disease]
 
-                    st.markdown("**Top Disease Probabilities**")
-                    render_disease_bars(results, top_n=5)
+                        st.markdown(
+                            f"""
+                        <div class="metric-row">
+                            <div class="metric-chip">
+                                <div class="metric-chip-value">{confidence:.0%}</div>
+                                <div class="metric-chip-label">Confidence</div>
+                            </div>
+                            <div class="metric-chip">
+                                <div class="metric-chip-value">{len(results)}</div>
+                                <div class="metric-chip-label">Classes Checked</div>
+                            </div>
+                            <div class="metric-chip">
+                                <div class="metric-chip-value" style="font-size:0.9rem">{top_disease[:14]}</div>
+                                <div class="metric-chip-label">Top Finding</div>
+                            </div>
+                        </div>
+                        """,
+                            unsafe_allow_html=True,
+                        )
+
+                        st.markdown("**Class Probabilities (Softmax)**")
+                        render_disease_bars(results, top_n=5)
 
                 except Exception as e:
-                    st.warning(f"Local model unavailable (weights not trained yet). Using API mode. `{e}`")
+                    st.warning(f"Local model unavailable: {e}")
 
         # ── 2. Gemini Report ──────────────────────────────────────────────────
         st.markdown("<br>", unsafe_allow_html=True)
         st.markdown("**📝 AI Radiology Report**")
-        with st.spinner("Gemini 1.5 Flash generating clinical report..."):
+        with st.spinner("Gemini Vision generating draft report..."):
             try:
                 from inference.gemini_integration import GeminiRadiologyReporter
+
                 reporter = GeminiRadiologyReporter()
                 report_text = reporter.generate_report(
                     uploaded_file,
-                    results if results else {}
+                    results if results else {},
                 )
-                st.markdown(f'<div class="report-box">{report_text}</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="report-box">{report_text}</div>',
+                    unsafe_allow_html=True,
+                )
             except Exception as e:
-                st.markdown(f"""
+                st.markdown(
+                    f"""
                 <div class="report-box" style="border-left-color:#f59e0b; color:#94a3b8;">
                 ⚠️ Gemini API unavailable. Check your GEMINI_API_KEY in .env
                 <code style="font-size:0.78rem;">{e}</code>
-                </div>""", unsafe_allow_html=True)
+                </div>""",
+                    unsafe_allow_html=True,
+                )
 
-        # ── 3. Roboflow Detection ─────────────────────────────────────────────
-        # ── 4. Roboflow Detection & Boxes ─────────────────────────────────────
+        # ── 3. Roboflow Detection & Boxes ─────────────────────────────────────
         if enable_detection:
             st.write("")
             st.markdown("**🎯 Abnormality Localization (Red Boxes)**")
             with st.spinner("Locating abnormalities..."):
                 try:
                     from inference.roboflow_integration import RoboflowDetector
+
                     detector = RoboflowDetector()
                     img_bytes = io.BytesIO()
-                    image.save(img_bytes, format='JPEG')
+                    image.convert("RGB").save(img_bytes, format="JPEG")
                     img_bytes = img_bytes.getvalue()
 
-                    # 3a. Detection (bounding boxes)
                     detection_results = detector.detect(img_bytes)
-                    if detection_results.get('predictions'):
-                        detected_img = detector.draw_boxes(image.copy(), detection_results)
-                        st.image(detected_img, caption="Abnormality Localization (Red Bounding Boxes)", use_container_width=True)
-                        st.success(f"📍 Found {len(detection_results['predictions'])} suspected infection site(s).")
+                    if detection_results.get("predictions"):
+                        detected_img = detector.draw_boxes(
+                            image.copy().convert("RGB"),
+                            detection_results,
+                        )
+                        st.image(
+                            detected_img,
+                            caption="Abnormality Localization (Red Bounding Boxes)",
+                            use_container_width=True,
+                        )
+                        st.success(
+                            f"📍 Found {len(detection_results['predictions'])} suspected region(s)."
+                        )
                     else:
                         st.info("✅ No structural abnormalities localized with red boxes.")
 
-                    # 3b. COVID Specialized Classification
                     try:
                         covid_results = detector.classify_covid(img_bytes)
-                        preds = covid_results.get('predictions')
-                        
+                        preds = covid_results.get("predictions")
+
                         if preds:
-                            # Handle both list and dict formats from Roboflow
                             if isinstance(preds, list) and len(preds) > 0:
                                 pred = preds[0]
-                                label = pred.get('class', 'Unknown')
-                                conf = pred.get('confidence', 0.0)
+                                label = pred.get("class", "Unknown")
+                                conf = pred.get("confidence", 0.0)
                             elif isinstance(preds, dict):
-                                # Dynamic extraction for dict format
-                                label = covid_results.get('top')
+                                label = covid_results.get("top")
                                 if not label:
-                                    # Find key with highest confidence
-                                    label = max(preds.keys(), key=lambda k: preds[k].get('confidence', 0))
-                                
-                                conf = preds[label].get('confidence', 0.0) if label in preds else 0.0
+                                    label = max(
+                                        preds.keys(),
+                                        key=lambda k: preds[k].get("confidence", 0),
+                                    )
+                                conf = (
+                                    preds[label].get("confidence", 0.0)
+                                    if label in preds
+                                    else 0.0
+                                )
                             else:
                                 label, conf = "Unknown", 0.0
 
                             card_class = "normal" if "normal" in label.lower() else ""
                             icon = "✅" if "normal" in label.lower() else "🦠"
-                            st.markdown(f"""
+                            st.markdown(
+                                f"""
                             <div class="covid-card {card_class}">
-                                <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:4px;">SPECIALIZED ROBOLFLOW CLASSIFICATION</div>
+                                <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:4px;">SPECIALIZED ROBOFLOW CLASSIFICATION</div>
                                 <div style="font-size:1.1rem;font-weight:700;">{icon} {label}</div>
                                 <div style="font-size:0.85rem;color:#64748b;">Confidence: {conf:.1%}</div>
-                            </div>""", unsafe_allow_html=True)
+                            </div>""",
+                                unsafe_allow_html=True,
+                            )
                         else:
                             st.warning("⚠️ COVID Model: Response received but no predictions found.")
                     except Exception as covid_e:
-                        import traceback
                         full_err = traceback.format_exc()
-                        st.warning(f"⚠️ COVID Model Error: {str(covid_e) if str(covid_e) else 'Unknown error'}")
+                        st.warning(
+                            f"⚠️ COVID Model Error: {str(covid_e) if str(covid_e) else 'Unknown error'}"
+                        )
                         with st.expander("Show Technical Error"):
                             st.code(full_err)
 
                 except Exception as e:
                     st.error(f"🔴 Detection error: {e}")
 
-        # ── 5. Diagnostic Flowchart (Moved to end for full context) ───────────
-        st.write("") # Clean spacing
+        # ── 4. Diagnostic Flowchart ───────────────────────────────────────────
+        st.write("")
         st.markdown("**🛤️ Diagnostic Decision Flow**")
-        
-        # Calculate Infection Status
-        current_top = top_disease if 'top_disease' in locals() else "Normal"
-        is_normal = "Normal" in current_top
-        status_color = "#22c55e" if is_normal else "#ef4444"
-        status_text = "NORMAL" if is_normal else "INFECTION DETECTED"
-        
-        st.markdown(f"""
+
+        if top_disease:
+            is_normal = "Normal" in top_disease
+            status_color = "#22c55e" if is_normal else "#ef4444"
+            local_status_text = "NORMAL" if is_normal else "ABNORMALITY FLAGGED"
+            flow_class_label = top_disease
+        else:
+            status_color = "#f59e0b"
+            local_status_text = "WEIGHTS REQUIRED"
+            flow_class_label = "Disabled (No Checkpoint)"
+
+        st.markdown(
+            f"""
         <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.03); padding: 20px; border-radius: 15px; border: 1px solid rgba(255,255,255,0.05);">
             <div style="text-align: center; flex: 1;">
                 <div style="color: #64748b; font-size: 0.7rem; margin-bottom: 5px;">INPUT</div>
@@ -480,38 +520,78 @@ with col2:
             <div style="color: #334155;">➜</div>
             <div style="text-align: center; flex: 1;">
                 <div style="color: #64748b; font-size: 0.7rem; margin-bottom: 5px;">LOCAL AI</div>
-                <div style="color: {status_color}; font-weight: 700;">{status_text}</div>
+                <div style="color: {status_color}; font-weight: 700;">{local_status_text}</div>
             </div>
             <div style="color: #334155;">➜</div>
             <div style="text-align: center; flex: 1;">
                 <div style="color: #64748b; font-size: 0.7rem; margin-bottom: 5px;">CLASSIFICATION</div>
-                <div style="color: #818cf8; font-weight: 700;">{current_top}</div>
+                <div style="color: #818cf8; font-weight: 700;">{flow_class_label}</div>
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """,
+            unsafe_allow_html=True,
+        )
 
-
-        # ── 6. Grad-CAM ───────────────────────────────────────────────────────
-        if 'top_disease' in locals() and top_disease:
-            st.write("") # Clean spacing
+        # ── 5. Grad-CAM Explainability ────────────────────────────────────────
+        if "Full System" in analysis_mode:
+            st.write("")
             st.markdown("**🗺️ Explainability Map (Grad-CAM)**")
-            st.caption(f"AI attention area for: **{top_disease}**")
-            st.image(image, caption="Grad-CAM Overlay (Training required for real heatmap)", use_container_width=True)
+            if predictor is not None and predictor.weights_loaded and top_disease:
+                try:
+                    rgb_image = image.convert("RGB")
+                    input_tensor = (
+                        predictor.transform(rgb_image)
+                        .unsqueeze(0)
+                        .to(predictor.device)
+                    )
+                    class_idx = predictor.classes.index(top_disease)
+                    gradcam = GradCAM(predictor.model, predictor.model.backbone)
+                    try:
+                        heatmap = gradcam.generate_heatmap(
+                            input_tensor, class_idx=class_idx
+                        )
+                    finally:
+                        gradcam.remove_hooks()
+
+                    overlay_img = overlay_heatmap(
+                        np.array(rgb_image),
+                        heatmap,
+                        alpha=0.45,
+                    )
+                    st.caption(f"AI attention map for top prediction: **{top_disease}**")
+                    st.image(
+                        overlay_img,
+                        caption=f"Grad-CAM Overlay ({top_disease})",
+                        use_container_width=True,
+                    )
+                except Exception as cam_err:
+                    st.warning(f"Grad-CAM visualization unavailable: {cam_err}")
+            else:
+                st.info(
+                    "Grad-CAM heatmap is unavailable because no trained DenseNet121 checkpoint is loaded. "
+                    "Provide trained weights to inspect model attention."
+                )
 
     elif not uploaded_file:
-        st.markdown("""
+        st.markdown(
+            """
         <div style='padding:40px 20px; text-align:center; color:#334155;'>
             <div style='font-size:2rem;'>📋</div>
             <div style='margin-top:10px; font-size:0.9rem;'>Results will appear here after analysis</div>
         </div>
-        """, unsafe_allow_html=True)
+        """,
+            unsafe_allow_html=True,
+        )
 
 
 # ─── Footer Disclaimer ────────────────────────────────────────────────────────
-st.markdown("""
+st.markdown(
+    """
 <div class="disclaimer">
-    ⚠️ <strong>Medical Disclaimer:</strong> This system is AI-assisted and intended for research purposes only.
-    All outputs must be reviewed by a licensed radiologist before any clinical use.
-    · ChestX-Ray AI v1.0 · Eslam Mohammed
+    ⚠️ <strong>Medical Disclaimer:</strong> This system is an educational and research prototype only.
+    It is <strong>not</strong> a certified medical device. All outputs must be reviewed by a licensed radiologist before any clinical use.
+    · ChestX-Ray AI · Eslam Mohammed
 </div>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)

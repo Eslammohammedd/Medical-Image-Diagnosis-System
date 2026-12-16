@@ -33,9 +33,26 @@ def freeze_backbone(model, freeze=True):
     print(f"🧊 Backbone layers: {status}")
 
 
+def resolve_data_root(config: dict) -> str:
+    """
+    Resolves dataset root directory from YAML config.
+    Supports explicit `data.data_root` or derives root from `data.train_path` / `data.val_path`.
+    """
+    data_cfg = config.get("data", {})
+    if data_cfg.get("data_root"):
+        return str(data_cfg["data_root"])
+    train_path = data_cfg.get("train_path")
+    if train_path:
+        return str(Path(train_path).parent)
+    val_path = data_cfg.get("val_path")
+    if val_path:
+        return str(Path(val_path).parent)
+    return "Classification-5"
+
+
 def main(config_path):
     # 1. Load Config
-    with open(config_path, 'r') as f:
+    with open(config_path, 'r', encoding='utf-8') as f:
         cfg = yaml.safe_load(f)
 
     # 2. GPU Safety Setup
@@ -54,17 +71,24 @@ def main(config_path):
         print(f"🖥️  GPU: {gpu_name} ({vram:.1f} GB)")
         print(f"🛡️  VRAM limited to 80% | cuDNN benchmark ON")
 
-    # 3. Setup Data
-    data_root = "Classification-5"
+    # 3. Setup Data (from YAML config, never hardcoded)
+    data_cfg = cfg.get("data", {})
+    data_root = resolve_data_root(cfg)
+    train_path = data_cfg.get("train_path")
+    val_path = data_cfg.get("val_path")
+    print(f"📁 Dataset root: {data_root}")
+    if train_path or val_path:
+        print(f"   Train path: {train_path} | Val path: {val_path}")
+
     if not os.path.exists(data_root):
         print(f"❌ Dataset folder not found: {data_root}")
         return
 
     train_loader, val_loader, classes = get_dataloaders(
         data_root,
-        batch_size=cfg['data']['batch_size'],
-        img_size=cfg['data']['img_size'],
-        num_workers=cfg['data']['num_workers']
+        batch_size=data_cfg.get('batch_size', 16),
+        img_size=data_cfg.get('img_size', 224),
+        num_workers=data_cfg.get('num_workers', 2),
     )
 
     num_classes = len(classes)

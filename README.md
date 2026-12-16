@@ -1,211 +1,212 @@
 <div align="center">
-  <img src="https://img.shields.io/badge/🫁_ChestXRay_AI-Research_Prototype-0D47A1?style=for-the-badge&logo=python&logoColor=white" alt="Project Banner">
+  <img src="https://img.shields.io/badge/ChestXRay_AI-Research_Prototype-0D47A1?style=for-the-badge&logo=python&logoColor=white" alt="Project Banner">
   <br><br>
-  <img src="https://img.shields.io/badge/PyTorch-2.1.0-red?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch">
-  <img src="https://img.shields.io/badge/Streamlit-1.28-orange?style=flat-square&logo=streamlit&logoColor=white" alt="Streamlit">
+  <img src="https://img.shields.io/badge/PyTorch-2.1+-red?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch">
+  <img src="https://img.shields.io/badge/Streamlit-1.28+-orange?style=flat-square&logo=streamlit&logoColor=white" alt="Streamlit">
   <img src="https://img.shields.io/badge/Docker-Containerized-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Gemini-1.5_Flash-4285F4?style=flat-square&logo=google&logoColor=white" alt="Gemini">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
   <a href="https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System/actions/workflows/ci.yml"><img src="https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <br><br>
-  <strong>Research Prototype — Multi-Modal X-Ray Diagnostic Dashboard</strong>
-  <br>
-  <em>Local Deep Learning × Explainable AI × Vision LLM Reporting</em>
 </div>
 
-# 🫁 ChestX-Ray AI Dashboard
+# ChestX-Ray AI — Medical Image Diagnosis System
 
-> An educational and research prototype for chest X-ray analysis. It combines a local deep learning pipeline (DenseNet121), computer vision bounding box localization (Roboflow API), and Google Gemini 1.5 Flash to explore explainable medical imaging workflows.
+> **Educational & Research Prototype Disclaimer:** This repository is strictly an educational and research prototype. It is **not** a certified medical device and must **not** be used for clinical diagnosis or patient care.
 
 ---
 
-## 🔄 Data Flow & System Logic
+## 1. Project Overview
+
+**ChestX-Ray AI** is a modular deep learning and explainable AI prototype for 5-class chest radiograph classification (**Bacterial Pneumonia**, **Covid-19**, **Normal**, **Pneumonia**, **Viral Pneumonia**). It combines:
+- A local **PyTorch DenseNet121** classifier (`CrossEntropyLoss` + `softmax` inference),
+- **Grad-CAM** spatial attention overlays for model explainability,
+- Optional **Roboflow** object detection bounding boxes, and
+- Optional **Google Gemini** structured radiology draft reporting inside a **Streamlit** dashboard.
+
+---
+
+## 2. Problem Statement
+
+Interpreting chest radiographs at scale requires both accurate classification and interpretable spatial evidence:
+1. **Opaque predictions** without visual localization make CNN outputs hard for students and reviewers to inspect.
+2. **Patient-level data leakage** occurs when multiple radiographs from the same patient appear across both training and validation splits, inflating apparent performance.
+3. **Untrained fallback hazards** happen if an inference pipeline silently runs random weights without warning the user.
+
+This project addresses those engineering challenges with explicit checkpoint verification (`weights_loaded`), `softmax` calibration aligned with `CrossEntropyLoss`, integrated Grad-CAM overlays, and patient-level `GroupShuffleSplit` workflows.
+
+---
+
+## 3. Features
+
+- **5-Class DenseNet121 Classifier (`inference/predictor.py`):** Auto-selects CUDA or CPU (`map_location`), computes 5-class `torch.softmax(logits, dim=1)` probabilities, and tracks `weights_loaded` so untrained random weights are clearly flagged.
+- **Grad-CAM Explainability (`inference/gradcam.py`):** Computes spatial attention heatmaps over the DenseNet121 backbone with an OpenCV colormap path and a Pillow/NumPy fallback for headless environments.
+- **Checkpoint-Guarded Streamlit Dashboard (`dashboard/app.py`):** Reads `MODEL_WEIGHTS_PATH` (default: `models/weights/best_densenet121.pth`), shows a prominent warning banner when no trained checkpoint is loaded, and renders Grad-CAM overlays when trained weights are present.
+- **YAML-Configurable Training (`training/train.py`):** Reads dataset paths (`data_root`, `train_path`, `val_path`) and hyperparameters directly from YAML configs in `configs/`.
+- **Colab / Kaggle GPU Training Notebook (`notebooks/train_densenet121_colab.ipynb`):** End-to-end training and evaluation pipeline using patient-level `GroupShuffleSplit`.
+- **Automated CI Unit Tests (`tests/`):** CPU-safe pytest suite verifying configuration, preprocessing, metrics, predictor behavior, Grad-CAM output, and Roboflow API key validation.
+
+---
+
+## 4. Technologies
+
+| Category | Stack |
+|----------|-------|
+| **Deep Learning** | PyTorch, Torchvision (DenseNet121) |
+| **Explainability** | Custom PyTorch Grad-CAM + Pillow / OpenCV overlay |
+| **Data & Metrics** | NumPy, Pandas, Scikit-learn (`GroupShuffleSplit`, AUROC, F1, Confusion Matrix) |
+| **Web Interface** | Streamlit |
+| **Optional Cloud APIs** | Google Gemini Vision API, Roboflow Inference API |
+| **Testing & CI** | Pytest, GitHub Actions (`CI / test`) |
+| **Containerization** | Docker, Docker Compose |
+
+---
+
+## 5. Architecture
 
 ```mermaid
 flowchart TD
-    A[User Uploads X-Ray] --> B{Mode Selection}
-    B -->|Gemini Only| C[Google Gemini 1.5 Vision]
-    B -->|Full System| D[Local DenseNet121 + Roboflow]
-    D --> E[Grad-CAM Heatmap]
-    D --> F[Abnormality Localization]
-    D --> G[Classification Probabilities]
-    C & E & F & G --> H[AI Radiology Context Engine]
-    H --> I[Structured Radiology Report]
-    I --> J[Dashboard Display + Actionable Insights]
-
-    style D fill:#e1f5fe
-    style E fill:#fff9c4
-    style G fill:#e8f5e9
+    A[Uploaded Chest X-Ray] --> B{Analysis Mode}
+    B -->|Gemini Vision Only| C[Google Gemini API]
+    B -->|Full System| D[Local DenseNet121 Predictor]
+    D --> E{weights_loaded == True?}
+    E -->|No| F[Display Warning Banner & Disable Local Predictions]
+    E -->|Yes| G[Softmax Probabilities over 5 Classes]
+    G --> H[Grad-CAM Attention Overlay]
+    D --> I[Optional Roboflow Object Detection]
+    C & G & H & I --> J[Streamlit Clinical Research Dashboard]
 ```
 
-## 🤝 Stakeholder Value Map
-
-| Stakeholder | Value Delivered |
-|-------------|-----------------|
-| **Radiologists** | Explainability experiments (Grad-CAM) + Automated Draft Reports |
-| **Developers / IT** | Modular local-first architecture with optional cloud APIs |
-| **Researchers** | Reproducible experiments via YAML configs |
-| **Students / Reviewers** | End-to-end prototype combining PyTorch, Streamlit, and Vision LLMs |
-
 ---
 
-## 🎯 Overview
+## 6. Project Structure
 
-The **ChestX-Ray AI Diagnostic System** is an educational and research prototype exploring edge inference alongside cloud vision models:
-- 🧪 **DenseNet121 Classifier (5-Class Pipeline)**: Local PyTorch model defined in `inference/predictor.py` (`Bacterial Pneumonia`, `Covid-19`, `Normal`, `Pneumonia`, `Pneumonia Viral`). Weights are not bundled and must be trained separately before running local inference.
-- 🚧 **Explainable AI (Grad-CAM)**: Grad-CAM heatmap module (`inference/gradcam.py`) is implemented and currently in development for dashboard integration.
-- 🧪 **Abnormality Localization**: Integrates with Roboflow REST APIs (`inference/roboflow_integration.py`) to draw bounding boxes highlighting target findings when `ROBOFLOW_API_KEY` is configured.
-- 🧪 **Structured LLM Report**: Synthesizes local prediction metrics, abnormality coordinates, and image visual context using Google Gemini 1.5 Flash (`GEMINI_API_KEY`) to draft structured radiology observations and impressions.
-- 🧪 **Interactive Streamlit Dashboard**: Built with Streamlit, delivering custom dark mode styling, diagnostic flowcharts, and environment health checks.
-
-> ⚠️ **Prototype Note**: No trained `.pth` model weights are bundled in this repository; weights must be trained separately via `training/train.py` before running local DenseNet121 inference. Without trained local weights, the dashboard falls back to API-assisted mode when API keys are configured.
-
----
-
-## 🚀 Key Features
-
-| Feature | Description | Status |
-| :--- | :--- | :--- |
-| **🔍 Automated Diagnostics** | 5-class PyTorch classification pipeline (`inference/predictor.py`) from a single X-Ray image. | 🧪 Prototype (Train weights separately) |
-| **🗺️ Grad-CAM Explainability** | Visual diagnostic heatmaps mapping the CNN's spatial attention (`inference/gradcam.py`). | 🚧 In Development (Dashboard integration) |
-| **🎯 Disease Localization** | Roboflow computer vision overlay (red bounding boxes) for target findings. | 🧪 Prototype (Requires `ROBOFLOW_API_KEY`) |
-| **📝 Automated Reporting** | Structured draft reports (observations, impressions, findings) via Gemini. | 🧪 Prototype (Requires `GEMINI_API_KEY`) |
-| **📊 Streamlit Dashboard** | Dark-themed, responsive web dashboard built with Streamlit. | 🧪 Prototype |
-| **🩺 Self-Diagnostics** | System health check script to verify GPUs, APIs, and paths. | 🧪 Prototype |
-| **🌐 API Integration** | Modular API connectors designed for PACS, EHR, or DICOM systems. | 📅 Planned |
-
----
-
-## 🗂️ Project Structure
-
-```
+```text
 Medical-Image-Diagnosis-System/
-├── 📁 configs/                 # YAML configuration files for training/evaluation
-├── 📁 dashboard/               # Streamlit application UI & components
-│   ├── 📄 app.py               # Main entrypoint dashboard script
-│   └── 📁 assets/              # UI images and styling assets
-├── 📁 data/
-│   ├── 📁 raw/                 # Unprocessed datasets (ignored in git except .gitkeep)
-│   └── 📁 processed/           # Sanitized datasets and metadata tables
-├── 📁 docs/                    # Architecture diagrams and system documents
-├── 📁 inference/               # Inference and API client classes
-│   ├── 📄 predictor.py         # PyTorch local 5-class model inference controller
-│   ├── 📄 gradcam.py           # Grad-CAM attention heatmap generator (in development)
-│   ├── 📄 gemini_integration.py # Google Gemini REST API client
-│   └── 📄 roboflow_integration.py # Roboflow API client for object localization
-├── 📁 models/
-│   ├── 📁 architectures/       # Model class definitions (DenseNet121, ResNet, etc.)
-│   └── 📁 weights/             # Saved weight checkpoints (.pth files, not bundled)
-├── 📁 scripts/                 # ONNX export, evaluation, and installation scripts
-├── 📁 training/                # Training pipelines, datasets, custom losses, and loops
-├── 📁 utils/                   # System logging, GPU helpers, and health checking tools
-├── 📄 Dockerfile               # Build configuration for containerization
-├── 📄 docker-compose.yml       # Docker compose setup
-├── 📄 Makefile                 # Shortcut commands for running, building, and cleaning
-└── 📄 README.md                # This documentation file
+├── configs/                         # YAML experiment configs (stage1, stage2, stage3)
+├── dashboard/
+│   └── app.py                       # Streamlit UI with weights_loaded guard & Grad-CAM
+├── docs/                            # Architecture notes and diagrams
+├── inference/
+│   ├── gradcam.py                   # Grad-CAM heatmap generation & overlay
+│   ├── predictor.py                 # ChestXrayPredictor (softmax, CPU/CUDA auto-device)
+│   ├── preprocessor.py              # Image loading, letterbox resize, normalization
+│   ├── gemini_integration.py        # Optional Gemini radiology draft generator
+│   └── roboflow_integration.py      # Optional Roboflow detector (RoboflowClient alias)
+├── models/
+│   ├── architectures/densenet121.py # DenseNet121Model backbone + classifier head
+│   └── weights/                     # Place trained .pth checkpoints here (not bundled)
+├── notebooks/
+│   └── train_densenet121_colab.ipynb# Colab/Kaggle training + GroupShuffleSplit + metrics
+├── tests/
+│   ├── test_config.py
+│   ├── test_metrics.py
+│   ├── test_preprocessor.py
+│   └── test_predictor_and_gradcam.py
+├── training/
+│   ├── dataset.py                   # DataLoader builders (ImageFolder / path-based)
+│   ├── losses.py                    # CrossEntropyLoss / FocalLoss helpers
+│   ├── metrics.py                   # Classification metric helpers
+│   ├── train.py                     # YAML-driven training CLI entrypoint
+│   ├── trainer.py                   # Epoch loop, AMP, checkpoint saving
+│   └── transforms.py                # Train & eval torchvision transforms
+├── utils/                           # Config constants, logging, GPU & health checks
+├── Dockerfile
+├── docker-compose.yml
+├── Makefile
+└── requirements.txt
 ```
 
 ---
 
-## 🛠️ Installation & Getting Started
+## 7. Installation (Windows & Docker)
 
-### 1. Clone the Repository
+### Option A: Windows (Local Python Environment)
+
+```powershell
+git clone https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System.git
+cd Medical-Image-Diagnosis-System
+
+python -m venv venv_gpu
+venv_gpu\Scripts\activate
+pip install -r requirements.txt
+
+copy .env.example .env
+```
+
+### Option B: Docker / Docker Compose
+
 ```bash
 git clone https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System.git
 cd Medical-Image-Diagnosis-System
-```
-
-### 2. Environment Setup
-Create a virtual environment and install the required dependencies:
-```bash
-python -m venv venv_gpu
-# On Windows:
-venv_gpu\Scripts\activate
-# On Linux/macOS:
-source venv_gpu/bin/activate
-
-pip install -r requirements.txt
-```
-*Alternatively, use the Makefile:*
-```bash
-make setup
-```
-
-### 3. API & Environment Keys
-Copy `.env.example` to `.env` and fill in your credentials:
-```bash
 cp .env.example .env
-```
-Ensure you provide:
-* `GEMINI_API_KEY`: Obtain from Google AI Studio.
-* `ROBOFLOW_API_KEY`: Obtain from Roboflow workspace.
 
-### 4. Run Self-Diagnostics (Health Check)
-Verify that your GPU, API keys, disk space, and files are correctly set up:
-```bash
-python utils/health_check.py
+docker compose up --build
 ```
-*Or using the Makefile:*
-```bash
-make health-check
-```
-
-### 5. Launch the Dashboard
-Run the Streamlit web dashboard:
-```bash
-streamlit run dashboard/app.py
-```
-*For Windows users, you can double-click `run_windows.bat` or run:*
-```bash
-run_windows.bat
-```
-*Or using the Makefile:*
-```bash
-make run
-```
-Open `http://localhost:8501` in your browser.
 
 ---
 
-## 🐳 Docker Deployment
+## 8. Usage
 
-The application is containerized. You can run it locally without installing Python or packages:
-
-### Build and Run with Docker Compose
-```bash
-docker compose up -d
-```
-*Or using the Makefile:*
-```bash
-make docker-run
-```
-The dashboard will be available at `http://localhost:8501`.
-
----
-
-## 🏋️ Training the Classifier
-
-To train the DenseNet121 classifier from scratch on your own dataset:
-1. Place your dataset under `data/raw/` or use the configuration directory in `configs/stage1_chexpert.yaml`.
-2. Configure parameters (epochs, learning rate, paths) in the YAML configuration.
-3. Run the training script:
+1. **Configure Environment Variables (`.env`):**
+   - `MODEL_WEIGHTS_PATH`: Path to your trained checkpoint (defaults to `models/weights/best_densenet121.pth`).
+   - `GEMINI_API_KEY`: Optional key for Gemini Vision draft reporting.
+   - `ROBOFLOW_API_KEY`: Optional key for Roboflow bounding-box detection.
+2. **Launch the Dashboard:**
    ```bash
-   python training/train.py --config configs/stage1_chexpert.yaml
+   streamlit run dashboard/app.py
+   ```
+   If no trained checkpoint is found at `MODEL_WEIGHTS_PATH`, the dashboard displays a warning banner and disables local classification/Grad-CAM predictions rather than showing random-weight outputs.
+3. **Run Unit Tests:**
+   ```bash
+   pytest tests -q
    ```
 
 ---
 
-## 🛡️ License & Disclaimer
+## 9. Dataset & Patient-Level Split
 
-## ⚠️ Limitations
-
-- This is an educational/research prototype; model weights must be trained separately before running local 5-class inference.
-- A model trained on a specific chest X-ray dataset may not generalize to other populations, scanners, or acquisition protocols.
-- Outputs are probability estimates, not clinical decisions; low-confidence cases require human review.
-- External AI APIs (Gemini, Roboflow, Claude) are optional enhancements and require valid keys in `.env`.
-- Grad-CAM highlights model attention but does not provide a medical explanation, and dashboard integration is in development.
+- Local YAML configs (`configs/stage1_chexpert.yaml`, `configs/stage2_finetune.yaml`, `configs/stage3_final.yaml`) define `data.train_path` / `data.val_path` (or `data.data_root`).
+- `training/train.py` reads these paths from the selected YAML config rather than hardcoding a folder name.
+- When preparing public Chest X-Ray datasets with multiple images per patient, `notebooks/train_densenet121_colab.ipynb` uses `sklearn.model_selection.GroupShuffleSplit` grouped by `patient_id` and explicitly asserts zero patient overlap across train, validation, and test splits.
 
 ---
 
-* **Disclaimer**: This system is AI-assisted and intended for educational and research purposes only. It is **not** a certified medical diagnostic device. Outputs should always be reviewed by a licensed radiologist or medical professional.
-* **License**: Distributed under the MIT License. See `LICENSE` for more information.
+## 10. Training on Colab / Kaggle
+
+1. Open `notebooks/train_densenet121_colab.ipynb` in Google Colab or Kaggle (GPU runtime recommended).
+2. Point `DATA_DIR` (or `CHEST_XRAY_DATA_DIR`) to your Chest X-Ray dataset directory or `metadata.csv`.
+3. Run the notebook cells to execute the patient-level `GroupShuffleSplit`, train DenseNet121 with `CrossEntropyLoss`, evaluate on the held-out test set, and export `best_densenet121.pth`.
+4. Copy `best_densenet121.pth` into `models/weights/best_densenet121.pth` (or set `MODEL_WEIGHTS_PATH`).
+
+For local CLI training with a YAML config:
+```bash
+python training/train.py --config configs/stage1_chexpert.yaml
+```
+
+---
+
+## 11. Evaluation Metrics
+
+No pre-computed benchmark scores are bundled with this repository until you train on your target dataset. Both `training/metrics.py` and `notebooks/train_densenet121_colab.ipynb` compute standard multi-class evaluation metrics on the held-out split:
+- **AUROC** (Macro One-vs-Rest & per-class)
+- **Precision** (Macro & per-class)
+- **Recall** (Macro & per-class)
+- **Macro F1-Score**
+- **Confusion Matrix**
+
+---
+
+## 12. Limitations
+
+- **Not for Clinical Use:** Strictly an educational/research prototype without regulatory clearance.
+- **No Bundled Weights:** Trained model checkpoints (`.pth`) are excluded from version control; users must train via `notebooks/train_densenet121_colab.ipynb` or `training/train.py` before running local inference.
+- **Single-Label Assumption:** The 5-class `CrossEntropyLoss` / `softmax` pipeline assumes mutually exclusive labels per image; co-occurring pathologies require multi-label training.
+- **Domain Shift:** Model generalization depends heavily on dataset acquisition protocols, demographic coverage, and label quality.
+
+---
+
+## 13. Future Improvements
+
+- Multi-label thoracic pathology formulation (`BCEWithLogitsLoss`) for co-occurring findings.
+- DICOM metadata parsing and anonymized PACS/HL7-FHIR research connectors.
+- External multi-center validation and probability calibration (temperature scaling).
+- Uncertainty estimation (Monte Carlo Dropout / ensembles) alongside Grad-CAM overlays.

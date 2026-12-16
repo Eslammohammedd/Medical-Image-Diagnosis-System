@@ -1,49 +1,133 @@
-import torch
+import logging
 import os
+import warnings
+from typing import Any, Dict, Optional
+
+import torch
+from PIL import Image
+
 from models.architectures.densenet121 import get_model
 from training.transforms import get_transforms
-from PIL import Image
-import numpy as np
+from utils.config import CLASS_NAMES
+
+logger = logging.getLogger(__name__)
+
 
 class ChestXrayPredictor:
     """
-    Main interface for running local inference and explainability.
+    Main interface for running local DenseNet121 Chest X-Ray inference.
+    Uses 5-class softmax probabilities matching CrossEntropyLoss training.
     """
-    def __init__(self, model_path=None, device=None):
-        self.device = device if device else torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.num_classes = 5
-        self.classes = [
-            "Bacterial Pneumonia", "Covid-19", "Normal", "Pneumonia", "Pneumonia Viral"
-        ]
-        
-        # Initialize model
+
+    def __init__(self, model_path: Optional[str] = None, device=None):
+        self.device = (
+            torch.device(device)
+            if device is not None
+            else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        )
+        self.classes = list(CLASS_NAMES)
+        self.num_classes = len(self.classes)
+        self.model_path = model_path
+        self.weights_loaded: bool = False
+        self.last_prediction_metadata: Optional[Dict[str, Any]] = None
+
+        # Initialize model architecture
         self.model = get_model(num_classes=self.num_classes, pretrained=False)
-        
-        if model_path and os.path.exists(model_path):
+
+        if model_path and os.path.isfile(model_path):
             try:
-                self.model.load_state_dict(torch.load(model_path, map_location=self.device))
-                print(f"✅ Loaded model weights from {model_path}")
-            except Exception as e:
-                print(f"⚠️ Failed to load weights: {e}. Using random initialization.")
-        
+                checkpoint = torch.load(model_path, map_location=self.device)
+                if isinstance(checkpoint, dict):
+                    state_dict = (
+                        checkpoint.get("model_state_dict")
+                        or checkpoint.get("state_dict")
+                        or checkpoint
+                    )
+                else:
+                    state_dict = checkpoint
+                self.model.load_state_dict(state_dict)
+                self.weights_loaded = True
+                logger.info("Loaded model weights from %s", model_path)
+            except Exception as exc:
+                warnings.warn(
+                    f"Failed to load model weights from '{model_path}': {exc}. "
+                    "Untrained random weights are active; do not use outputs as real predictions.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+        else:
+            warnings.warn(
+                "No trained checkpoint provided or file not found (weights_loaded=False). "
+                "Untrained random weights are active; do not treat outputs as real clinical predictions.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
         self.model.to(self.device)
         self.model.eval()
-        
         self.transform = get_transforms(is_train=False)
 
-    def predict(self, image_path):
+    def _load_rgb_image(self, image_source) -> Image.Image:
+        if isinstance(image_source, Image.Image):
+            return image_source.convert("RGB")
+        if hasattr(image_source, "seek"):
+            image_source.seek(0)
+        return Image.open(image_source).convert("RGB")
+
+    def predict(self, image_path, require_weights: bool = False) -> Dict[str, float]:
         """
-        Runs prediction and returns probability scores.
+        Runs 5-class single-label softmax inference and returns class probabilities.
+
+        When `weights_loaded` is False:
+        - If `require_weights=True`, raises RuntimeError.
+        - Otherwise emits a RuntimeWarning and records `weights_loaded=False` in
+          `self.last_prediction_metadata`.
         """
-        image = Image.open(image_path).convert('RGB')
+        if not self.weights_loaded:
+            if require_weights:
+                raise RuntimeError(
+                    "Trained model weights are not loaded (weights_loaded=False). "
+                    "Supply a valid checkpoint before running inference."
+                )
+            warnings.warn(
+                "Running inference with untrained random weights (weights_loaded=False). "
+                "Predictions are placeholder-only and must not be used diagnostically.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
+        image = self._load_rgb_image(image_path)
         input_tensor = self.transform(image).unsqueeze(0).to(self.device)
-        
+
         with torch.no_grad():
             logits = self.model(input_tensor)
-            probs = torch.sigmoid(logits).cpu().numpy()[0]
-            
-        results = {self.classes[i]: float(probs[i]) for i in range(len(self.classes))}
+            probs = torch.softmax(logits, dim=1).cpu().numpy()[0]
+
+        results = {
+            self.classes[i]: float(probs[i]) for i in range(len(self.classes))
+        }
+        self.last_prediction_metadata = {
+            "weights_loaded": self.weights_loaded,
+            "device": str(self.device),
+            "model_path": self.model_path,
+            "top_class": self.get_top_class(results),
+            "warning": (
+                None
+                if self.weights_loaded
+                else "Untrained random weights (weights_loaded=False)."
+            ),
+        }
         return results
 
-    def get_top_class(self, results):
+    def predict_with_metadata(self, image_path, require_weights: bool = False) -> Dict[str, Any]:
+        """
+        Returns probabilities together with prediction metadata including `weights_loaded`.
+        """
+        probabilities = self.predict(image_path, require_weights=require_weights)
+        return {
+            "probabilities": probabilities,
+            **(self.last_prediction_metadata or {}),
+        }
+
+    def get_top_class(self, results: Dict[str, float]) -> str:
         return max(results, key=results.get)
