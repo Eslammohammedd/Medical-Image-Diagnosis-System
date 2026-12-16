@@ -29,7 +29,9 @@ def test_predictor_cpu_untrained_softmax_and_metadata():
 
     assert predictor.last_prediction_metadata is not None
     assert predictor.last_prediction_metadata["weights_loaded"] is False
-    assert predictor.last_prediction_metadata["activation"] == "softmax"
+    assert predictor.last_prediction_metadata["device"] == "cpu"
+    assert predictor.last_prediction_metadata["top_class"] in CLASS_NAMES
+    assert predictor.last_prediction_metadata["warning"] is not None
 
     with pytest.raises(RuntimeError):
         predictor.predict(dummy_image, require_weights=True)
@@ -46,12 +48,13 @@ def test_predictor_loads_checkpoint_with_weights_loaded_flag(tmp_path):
     assert loaded_predictor.weights_loaded is True
 
     dummy_image = Image.new("RGB", (224, 224), color=(90, 90, 90))
-    probs = loaded_predictor.predict(dummy_image, require_weights=True)
+    payload = loaded_predictor.predict_with_metadata(dummy_image, require_weights=True)
+    probs = payload["probabilities"]
 
     assert len(probs) == 5
     assert sum(probs.values()) == pytest.approx(1.0, abs=1e-4)
-    assert loaded_predictor.last_prediction_metadata is not None
-    assert loaded_predictor.last_prediction_metadata["weights_loaded"] is True
+    assert payload["weights_loaded"] is True
+    assert payload["warning"] is None
 
 
 def test_gradcam_produces_normalized_heatmap_and_overlay():
