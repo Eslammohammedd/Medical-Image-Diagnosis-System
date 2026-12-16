@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://img.shields.io/badge/🫁_ChestXRay_AI-Production_Ready-0D47A1?style=for-the-badge&logo=python&logoColor=white" alt="Project Banner">
+  <img src="https://img.shields.io/badge/🫁_ChestXRay_AI-Research_Prototype-0D47A1?style=for-the-badge&logo=python&logoColor=white" alt="Project Banner">
   <br><br>
   <img src="https://img.shields.io/badge/PyTorch-2.1.0-red?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch">
   <img src="https://img.shields.io/badge/Streamlit-1.28-orange?style=flat-square&logo=streamlit&logoColor=white" alt="Streamlit">
@@ -8,14 +8,14 @@
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
   <a href="https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System/actions/workflows/ci.yml"><img src="https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <br><br>
-  <strong>Clinical-Grade Multi-Modal X-Ray Diagnostic Dashboard</strong>
+  <strong>Research Prototype — Multi-Modal X-Ray Diagnostic Dashboard</strong>
   <br>
   <em>Local Deep Learning × Explainable AI × Vision LLM Reporting</em>
 </div>
 
 # 🫁 ChestX-Ray AI Dashboard
 
-> An intelligent, clinical-grade chest X-ray analysis platform. It combines a local deep learning pipeline (DenseNet121), computer vision bounding box localization (Roboflow API), and Google Gemini 1.5 Flash to deliver accurate, detailed, and explainable medical diagnostics.
+> An educational and research prototype for chest X-ray analysis. It combines a local deep learning pipeline (DenseNet121), computer vision bounding box localization (Roboflow API), and Google Gemini 1.5 Flash to explore explainable medical imaging workflows.
 
 ---
 
@@ -32,7 +32,7 @@ flowchart TD
     C & E & F & G --> H[AI Radiology Context Engine]
     H --> I[Structured Radiology Report]
     I --> J[Dashboard Display + Actionable Insights]
-    
+
     style D fill:#e1f5fe
     style E fill:#fff9c4
     style G fill:#e8f5e9
@@ -42,23 +42,23 @@ flowchart TD
 
 | Stakeholder | Value Delivered |
 |-------------|-----------------|
-| **Radiologists** | Explainability (Grad-CAM) + Automated Draft Reports |
-| **Hospital IT** | Modular, Scalable, and HIPAA-ready local-first design |
-| **Researchers** | 100% Reproducible experiments via YAML configs |
-| **Management** | Measurable KPIs + Proactive Risk Management |
+| **Radiologists** | Explainability experiments (Grad-CAM) + Automated Draft Reports |
+| **Developers / IT** | Modular local-first architecture with optional cloud APIs |
+| **Researchers** | Reproducible experiments via YAML configs |
+| **Students / Reviewers** | End-to-end prototype combining PyTorch, Streamlit, and Vision LLMs |
 
 ---
 
 ## 🎯 Overview
 
-The **ChestX-Ray AI Diagnostic System** is designed to assist radiologists and healthcare providers by combining edge inference with cloud large vision models:
-- ✅ **DenseNet121 Classifier**: Locally loaded PyTorch model trained on multi-source clinical datasets to classify 14+ specific thoracic pathologies.
-- ✅ **Explainable AI (Grad-CAM)**: Generates visual heatmaps highlighting the exact pixels guiding the local classifier's decision.
-- ✅ **Abnormality Localization**: Integrates with Roboflow APIs to draw exact red bounding boxes highlighting target anomalies (e.g. COVID-19 or Pneumonia consolidation) with high confidence.
-- ✅ **Structured LLM Report**: Synthesizes local prediction metrics, abnormality coordinates, and image visual context using Google Gemini 1.5 Flash to write structured clinical radiology observations and impressions.
-- ✅ **Interactive Clinical UI**: Built with Streamlit, delivering custom dark mode styling, real-time diagnostic flowcharts, and immediate status checks.
+The **ChestX-Ray AI Diagnostic System** is an educational and research prototype exploring edge inference alongside cloud vision models:
+- 🧪 **DenseNet121 Classifier (5-Class Pipeline)**: Local PyTorch model defined in `inference/predictor.py` (`Bacterial Pneumonia`, `Covid-19`, `Normal`, `Pneumonia`, `Pneumonia Viral`). Weights are not bundled and must be trained separately before running local inference.
+- 🚧 **Explainable AI (Grad-CAM)**: Grad-CAM heatmap module (`inference/gradcam.py`) is implemented and currently in development for dashboard integration.
+- 🧪 **Abnormality Localization**: Integrates with Roboflow REST APIs (`inference/roboflow_integration.py`) to draw bounding boxes highlighting target findings when `ROBOFLOW_API_KEY` is configured.
+- 🧪 **Structured LLM Report**: Synthesizes local prediction metrics, abnormality coordinates, and image visual context using Google Gemini 1.5 Flash (`GEMINI_API_KEY`) to draft structured radiology observations and impressions.
+- 🧪 **Interactive Streamlit Dashboard**: Built with Streamlit, delivering custom dark mode styling, diagnostic flowcharts, and environment health checks.
 
-> ⚠️ **Development Note**: A pre-trained placeholder checkpoint is included to run the full dashboard flow immediately. To train or fine-tune models from scratch on your own dataset, run the `train.py` script according to the steps below.
+> ⚠️ **Prototype Note**: No trained `.pth` model weights are bundled in this repository; weights must be trained separately via `training/train.py` before running local DenseNet121 inference. Without trained local weights, the dashboard falls back to API-assisted mode when API keys are configured.
 
 ---
 
@@ -66,12 +66,12 @@ The **ChestX-Ray AI Diagnostic System** is designed to assist radiologists and h
 
 | Feature | Description | Status |
 | :--- | :--- | :--- |
-| **🔍 Automated Diagnostics** | Classify 14+ common thoracic diseases from a single X-Ray image. | ✅ Production Ready |
-| **🗺️ Grad-CAM Explainability** | Visual diagnostic heatmaps mapping the model's spatial attention. | ✅ Production Ready |
-| **🎯 Disease Localization** | Roboflow computer vision overlay (red bounding boxes) for target findings. | ✅ Production Ready |
-| **📝 Automated Reporting** | Structured clinical reports (observations, impressions, findings) via Gemini. | ✅ Production Ready |
-| **📊 Clinical Dashboard** | Dark-themed, responsive dashboard built for professional clinical workstations. | ✅ Production Ready |
-| **🩺 Self-Diagnostics** | Automatic system health check to verify GPUs, APIs, and paths. | ✅ Production Ready |
+| **🔍 Automated Diagnostics** | 5-class PyTorch classification pipeline (`inference/predictor.py`) from a single X-Ray image. | 🧪 Prototype (Train weights separately) |
+| **🗺️ Grad-CAM Explainability** | Visual diagnostic heatmaps mapping the CNN's spatial attention (`inference/gradcam.py`). | 🚧 In Development (Dashboard integration) |
+| **🎯 Disease Localization** | Roboflow computer vision overlay (red bounding boxes) for target findings. | 🧪 Prototype (Requires `ROBOFLOW_API_KEY`) |
+| **📝 Automated Reporting** | Structured draft reports (observations, impressions, findings) via Gemini. | 🧪 Prototype (Requires `GEMINI_API_KEY`) |
+| **📊 Streamlit Dashboard** | Dark-themed, responsive web dashboard built with Streamlit. | 🧪 Prototype |
+| **🩺 Self-Diagnostics** | System health check script to verify GPUs, APIs, and paths. | 🧪 Prototype |
 | **🌐 API Integration** | Modular API connectors designed for PACS, EHR, or DICOM systems. | 📅 Planned |
 
 ---
@@ -79,7 +79,7 @@ The **ChestX-Ray AI Diagnostic System** is designed to assist radiologists and h
 ## 🗂️ Project Structure
 
 ```
-chestxray-ai/
+Medical-Image-Diagnosis-System/
 ├── 📁 configs/                 # YAML configuration files for training/evaluation
 ├── 📁 dashboard/               # Streamlit application UI & components
 │   ├── 📄 app.py               # Main entrypoint dashboard script
@@ -88,14 +88,14 @@ chestxray-ai/
 │   ├── 📁 raw/                 # Unprocessed datasets (ignored in git except .gitkeep)
 │   └── 📁 processed/           # Sanitized datasets and metadata tables
 ├── 📁 docs/                    # Architecture diagrams and system documents
-├── 📁 inference/               # Production inference and API client classes
-│   ├── 📄 predictor.py         # PyTorch local model inference controller
-│   ├── 📄 gradcam.py           # Grad-CAM attention heatmap generator
+├── 📁 inference/               # Inference and API client classes
+│   ├── 📄 predictor.py         # PyTorch local 5-class model inference controller
+│   ├── 📄 gradcam.py           # Grad-CAM attention heatmap generator (in development)
 │   ├── 📄 gemini_integration.py # Google Gemini REST API client
 │   └── 📄 roboflow_integration.py # Roboflow API client for object localization
 ├── 📁 models/
 │   ├── 📁 architectures/       # Model class definitions (DenseNet121, ResNet, etc.)
-│   └── 📁 weights/             # Saved weight checkpoints (.pth files)
+│   └── 📁 weights/             # Saved weight checkpoints (.pth files, not bundled)
 ├── 📁 scripts/                 # ONNX export, evaluation, and installation scripts
 ├── 📁 training/                # Training pipelines, datasets, custom losses, and loops
 ├── 📁 utils/                   # System logging, GPU helpers, and health checking tools
@@ -111,8 +111,8 @@ chestxray-ai/
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/yourusername/chestxray-ai.git
-cd chestxray-ai
+git clone https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System.git
+cd Medical-Image-Diagnosis-System
 ```
 
 ### 2. Environment Setup
@@ -169,7 +169,7 @@ Open `http://localhost:8501` in your browser.
 
 ## 🐳 Docker Deployment
 
-The application is fully containerized. You can run it locally without installing Python or packages:
+The application is containerized. You can run it locally without installing Python or packages:
 
 ### Build and Run with Docker Compose
 ```bash
@@ -199,10 +199,11 @@ To train the DenseNet121 classifier from scratch on your own dataset:
 
 ## ⚠️ Limitations
 
-- The model is trained on a specific chest X-ray dataset and may not generalize to other populations, scanners, or acquisition protocols.
+- This is an educational/research prototype; model weights must be trained separately before running local 5-class inference.
+- A model trained on a specific chest X-ray dataset may not generalize to other populations, scanners, or acquisition protocols.
 - Outputs are probability estimates, not clinical decisions; low-confidence cases require human review.
 - External AI APIs (Gemini, Roboflow, Claude) are optional enhancements and require valid keys in `.env`.
-- Grad-CAM highlights model attention but does not provide a medical explanation.
+- Grad-CAM highlights model attention but does not provide a medical explanation, and dashboard integration is in development.
 
 ---
 
