@@ -9,9 +9,11 @@ class RoboflowDetector:
     """
     Handles object detection using Roboflow's REST API.
     """
-    def __init__(self):
+    def __init__(self, api_key=None):
         load_dotenv()
-        self.api_key = os.getenv("ROBOFLOW_API_KEY", "eTrSU1WAJfSUcSCttQQ4")
+        self.api_key = (api_key or os.getenv("ROBOFLOW_API_KEY") or "").strip()
+        if not self.api_key:
+            raise ValueError("ROBOFLOW_API_KEY environment variable is not set.")
         self.model_id = "train-3jix3/4"
         self.url = f"https://detect.roboflow.com/{self.model_id}?api_key={self.api_key}"
 
@@ -47,7 +49,7 @@ class RoboflowDetector:
         img_base64 = base64.b64encode(image_bytes).decode("utf-8")
         # Ensure we are using the correct classification workspace/model
         url = f"https://classify.roboflow.com/classification-upura/5?api_key={self.api_key}"
-        
+
         try:
             response = requests.post(
                 url,
@@ -80,20 +82,20 @@ class RoboflowDetector:
 
         for pred in predictions.get('predictions', []):
             if 'x' not in pred: continue # Skip classification results
-            
+
             x, y, w, h = pred['x'], pred['y'], pred['width'], pred['height']
             label = pred['class']
             conf = pred['confidence']
-            
+
             # Calculate box corners
             left = x - w/2
             top = y - h/2
             right = x + w/2
             bottom = y + h/2
-            
+
             # Draw box
             draw.rectangle([left, top, right, bottom], outline="red", width=3)
             # Draw label
             draw.text((left, top - 25), f"{label} {conf:.1%}", fill="red", font=font)
-            
+
         return image
