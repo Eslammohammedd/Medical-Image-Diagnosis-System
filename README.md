@@ -6,6 +6,9 @@
   <img src="https://img.shields.io/badge/Docker-Containerized-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
   <a href="https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System/actions/workflows/ci.yml"><img src="https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Eslammohammedd/Medical-Image-Diagnosis-System/blob/main/notebooks/train_densenet121_colab.ipynb)
+
 </div>
 
 # ChestX-Ray AI — Medical Image Diagnosis System
@@ -84,7 +87,8 @@ Medical-Image-Diagnosis-System/
 ├── configs/                         # YAML experiment configs (stage1, stage2, stage3)
 ├── dashboard/
 │   └── app.py                       # Streamlit UI with weights_loaded guard & Grad-CAM
-├── docs/                            # Architecture notes and diagrams
+├── docs/                            # Architecture notes, deployment guide & evaluation plots
+│   └── assets/                      # Verified PneumoniaMNIST plots & Grad-CAM overlays
 ├── inference/
 │   ├── gradcam.py                   # Grad-CAM heatmap generation & overlay
 │   ├── predictor.py                 # ChestXrayPredictor (softmax, CPU/CUDA auto-device)
@@ -184,14 +188,38 @@ python training/train.py --config configs/stage1_chexpert.yaml
 
 ---
 
-## 11. Evaluation Metrics
+## 11. Evaluation Metrics & Real Benchmark Evaluation
 
-No pre-computed benchmark scores are bundled with this repository until you train on your target dataset. Both `training/metrics.py` and `notebooks/train_densenet121_colab.ipynb` compute standard multi-class evaluation metrics on the held-out split:
-- **AUROC** (Macro One-vs-Rest & per-class)
-- **Precision** (Macro & per-class)
-- **Recall** (Macro & per-class)
-- **Macro F1-Score**
-- **Confusion Matrix**
+Both `training/metrics.py` and `notebooks/train_densenet121_colab.ipynb` compute standard classification evaluation metrics on the held-out split (AUROC, Precision, Recall, F1/Macro-F1, and Confusion Matrix).
+
+### Real Benchmark Evaluation (`PneumoniaMNIST`, 224x224 RGB, CC BY 4.0)
+
+> **Scope & Safety Note:** This verified benchmark evaluates **Normal vs Pneumonia ONLY** (binary classification) on the `PneumoniaMNIST` dataset. This repository remains strictly an **educational/research prototype** and is **not for clinical use**.
+
+- **Environment:** Google Colab **NVIDIA L4 GPU (22.5 GB VRAM)**, Mixed Precision AMP, `AdamW(lr=1e-4)`, `CosineAnnealingLR`, Early Stopping (`patience=3` on Val AUROC).
+- **Splits:** `4,708` train / `524` val / `624` test (official PneumoniaMNIST benchmark splits).
+- **Training:** Best Epoch = `1` (`Val AUROC = 0.9986`), Early Stopped at Epoch `4`, Total Time = `60.82s`.
+- **Held-Out Test Set (`624` images, `softmax`):**
+
+| Metric | Value |
+|--------|-------|
+| **Accuracy** | `93.27%` |
+| **AUROC** | `0.9881` |
+| **Precision** | `90.47%` |
+| **Recall** | `99.74%` |
+| **F1** | `94.88%` |
+| **Macro-F1** | `92.53%` |
+| **Specificity** | `82.48%` |
+| **Confusion Matrix** | `[[193, 41], [1, 389]]` |
+
+#### Training Curves
+![Training Curves](docs/assets/medical_training_curves.png)
+
+#### ROC Curve & Confusion Matrix
+![ROC Curve & Confusion Matrix](docs/assets/medical_roc_confusion.png)
+
+#### Grad-CAM Samples
+![Grad-CAM Samples](docs/assets/medical_gradcam_samples.png)
 
 ---
 
