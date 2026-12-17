@@ -40,7 +40,7 @@ This project addresses those engineering challenges with explicit checkpoint ver
 
 ## 3. Features
 
-- **5-Class DenseNet121 Classifier (`inference/predictor.py`):** Auto-selects CUDA or CPU (`map_location`), computes 5-class `torch.softmax(logits, dim=1)` probabilities, and tracks `weights_loaded` so untrained random weights are clearly flagged.
+- **5-Class DenseNet121 Classifier (`inference/predictor.py`):** Auto-selects CUDA or CPU (`map_location`), loads checkpoint `classes` and `optimal_val_threshold` cleanly when provided, computes `torch.softmax(logits, dim=1)` probabilities, and tracks `weights_loaded` so untrained random weights are clearly flagged.
 - **Grad-CAM Explainability (`inference/gradcam.py`):** Computes spatial attention heatmaps over the DenseNet121 backbone with an OpenCV colormap path and a Pillow/NumPy fallback for headless environments.
 - **Checkpoint-Guarded Streamlit Dashboard (`dashboard/app.py`):** Reads `MODEL_WEIGHTS_PATH` (default: `models/weights/best_densenet121.pth`), shows a prominent warning banner when no trained checkpoint is loaded, and renders Grad-CAM overlays when trained weights are present.
 - **YAML-Configurable Training (`training/train.py`):** Reads dataset paths (`data_root`, `train_path`, `val_path`) and hyperparameters directly from YAML configs in `configs/`.
@@ -88,16 +88,17 @@ Medical-Image-Diagnosis-System/
 ├── dashboard/
 │   └── app.py                       # Streamlit UI with weights_loaded guard & Grad-CAM
 ├── docs/                            # Architecture notes, deployment guide & evaluation plots
-│   └── assets/                      # Verified PneumoniaMNIST plots & Grad-CAM overlays
+│   └── assets/                      # Verified PneumoniaMNIST v2 plots & Grad-CAM overlays
 ├── inference/
 │   ├── gradcam.py                   # Grad-CAM heatmap generation & overlay
-│   ├── predictor.py                 # ChestXrayPredictor (softmax, CPU/CUDA auto-device)
+│   ├── predictor.py                 # ChestXrayPredictor (softmax, checkpoint classes/threshold, CPU/CUDA)
 │   ├── preprocessor.py              # Image loading, letterbox resize, normalization
 │   ├── gemini_integration.py        # Optional Gemini radiology draft generator
 │   └── roboflow_integration.py      # Optional Roboflow detector (RoboflowClient alias)
 ├── models/
-│   ├── architectures/densenet121.py # DenseNet121Model backbone + classifier head
-│   └── weights/                     # Place trained .pth checkpoints here (not bundled)
+│   ├── architectures/
+│   │   └── densenet121.py           # DenseNet121Model backbone + classifier head
+│   └── weights/                     # Runtime-generated .pth checkpoints (not bundled)
 ├── notebooks/
 │   └── train_densenet121_colab.ipynb# Colab/Kaggle training + GroupShuffleSplit + metrics
 ├── tests/
@@ -112,7 +113,7 @@ Medical-Image-Diagnosis-System/
 │   ├── train.py                     # YAML-driven training CLI entrypoint
 │   ├── trainer.py                   # Epoch loop, AMP, checkpoint saving
 │   └── transforms.py                # Train & eval torchvision transforms
-├── utils/                           # Config constants, logging, GPU & health checks
+├── utils/                           # Config constants, download helper, logging, GPU & health checks
 ├── Dockerfile
 ├── docker-compose.yml
 ├── Makefile
@@ -178,7 +179,7 @@ docker compose up --build
 
 1. Open `notebooks/train_densenet121_colab.ipynb` in Google Colab or Kaggle (GPU runtime recommended).
 2. Point `DATA_DIR` (or `CHEST_XRAY_DATA_DIR`) to your Chest X-Ray dataset directory or `metadata.csv`.
-3. Run the notebook cells to execute the patient-level `GroupShuffleSplit`, train DenseNet121 with `CrossEntropyLoss`, evaluate on the held-out test set, and export `best_densenet121.pth`.
+3. Run the notebook cells to execute the patient-level `GroupShuffleSplit`, train DenseNet121 with `CrossEntropyLoss`, evaluate on the held-out test set, and export `best_densenet121.pth` (runtime-generated).
 4. Copy `best_densenet121.pth` into `models/weights/best_densenet121.pth` (or set `MODEL_WEIGHTS_PATH`).
 
 For local CLI training with a YAML config:
@@ -197,36 +198,38 @@ Both `training/metrics.py` and `notebooks/train_densenet121_colab.ipynb` compute
 > **Scope & Safety Note:** This verified benchmark evaluates **Normal vs Pneumonia ONLY** (binary classification) on the `PneumoniaMNIST` dataset. This repository remains strictly an **educational/research prototype** and is **not for clinical use**.
 
 - **Environment:** Google Colab **NVIDIA L4 GPU (22.5 GB VRAM)**, Mixed Precision AMP, `AdamW(lr=1e-4)`, `CosineAnnealingLR`, Early Stopping (`patience=3` on Val AUROC).
-- **Splits:** `4,708` train / `524` val / `624` test (official PneumoniaMNIST benchmark splits).
-- **Training:** Best Epoch = `1` (`Val AUROC = 0.9986`), Early Stopped at Epoch `4`, Total Time = `60.82s`.
-- **Held-Out Test Set (`624` images, `softmax`):**
+- **Phase 3C Clean-Val Deduplication (Canonical):** MD5 deduplication removes all 8 identical images between train and val, yielding `4,708` train / `516` `clean_val` / `624` test (`train ∩ clean_val = 0`, `train ∩ test = 0`, `clean_val ∩ test = 0`).
+- **Canonical Run (Clean-Val v2):** Best Epoch = `7/10`, Total Time = `151.73s` on NVIDIA L4, Val-selected Threshold = `0.4795` (produces identical Test metrics as `0.50`).
 
-| Metric | Value |
-|--------|-------|
-| **Accuracy** | `93.27%` |
-| **AUROC** | `0.9881` |
-| **Precision** | `90.47%` |
-| **Recall** | `99.74%` |
-| **F1** | `94.88%` |
-| **Macro-F1** | `92.53%` |
-| **Specificity** | `82.48%` |
-| **Confusion Matrix** | `[[193, 41], [1, 389]]` |
+#### Held-Out Test Set (`624` images, `softmax`) — Phase 3C Clean-Val vs Phase 3B
+
+| Metric | Phase 3C Clean-Val v2 (Canonical, `clean_val = 516`, Thresh `0.4795` = `0.50`) | Phase 3B (Original Val `524`, Thresh `0.50`) | Phase 3B (Original Val `524`, Val-Selected Thresh `0.8837`) |
+|--------|-----------------------------------------------------------------------------------|-----------------------------------------------|-------------------------------------------------------------|
+| **Accuracy** | **`93.43%`** | `91.99%` | `94.55%` |
+| **AUROC** | **`0.9899`** | `0.9904` | `0.9904` |
+| **Precision** | **`90.87%`** | — | `92.58%` |
+| **Recall** | **`99.49%`** | — | `99.23%` |
+| **Specificity** | **`83.33%`** | `79.06%` | `86.75%` |
+| **F1** | **`94.98%`** | — | `95.79%` |
+| **Macro-F1** | **`92.73%`** | — | `94.03%` |
+| **Confusion Matrix** | **`[[195, 39], [2, 388]]`** | — | — |
 
 #### Training Curves
-![Training Curves](docs/assets/medical_training_curves.png)
+![Training Curves](docs/assets/medical_training_curves_v2.png)
 
 #### ROC Curve & Confusion Matrix
-![ROC Curve & Confusion Matrix](docs/assets/medical_roc_confusion.png)
+![ROC Curve & Confusion Matrix](docs/assets/medical_roc_confusion_v2.png)
 
 #### Grad-CAM Samples
-![Grad-CAM Samples](docs/assets/medical_gradcam_samples.png)
+![Grad-CAM Samples](docs/assets/medical_gradcam_samples_v2.png)
 
 ---
 
 ## 12. Limitations
 
 - **Not for Clinical Use:** Strictly an educational/research prototype without regulatory clearance.
-- **No Bundled Weights:** Trained model checkpoints (`.pth`) are excluded from version control; users must train via `notebooks/train_densenet121_colab.ipynb` or `training/train.py` before running local inference.
+- **No Bundled Weights:** Runtime-generated model checkpoints (`.pth`) are excluded from version control; users must train via `notebooks/train_densenet121_colab.ipynb` or `training/train.py` before running local inference.
+- **Dataset Deduplication & Patient Independence (`PneumoniaMNIST`):** `PneumoniaMNIST` does not expose raw patient IDs; MD5 deduplication removes all 8 identical images between train and val (`train ∩ clean_val = 0`, `train ∩ test = 0`, `clean_val ∩ test = 0`), but patient-level independence beyond the official benchmark split cannot be verified; class imbalance is one contributing factor alongside domain shift and threshold choice.
 - **Single-Label Assumption:** The 5-class `CrossEntropyLoss` / `softmax` pipeline assumes mutually exclusive labels per image; co-occurring pathologies require multi-label training.
 - **Domain Shift:** Model generalization depends heavily on dataset acquisition protocols, demographic coverage, and label quality.
 
