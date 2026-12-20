@@ -1,22 +1,23 @@
 import os
+import shutil
 import subprocess
 import sys
 
 def download_datasets():
     """
     Downloads the essential datasets for the Chest X-Ray project using Kaggle API.
-    Uses the absolute path for kaggle.exe on this system.
+    Locates the kaggle executable via PATH.
     """
-    kaggle_path = r"C:\Users\eslam\AppData\Roaming\Python\Python314\Scripts\kaggle.exe"
-    
+    kaggle_path = shutil.which("kaggle") or "kaggle"
+
     datasets = {
         "nih-chest-xrays": "nih-chest-xrays/data",
         "covid-19-radiography": "tawsifurrahman/covid19-radiography-database",
         "vinbigdata-cxr": "vinbigdata-chest-xray-abnormalities-detection"
     }
-    
+
     # Check if kaggle exists
-    if not os.path.exists(kaggle_path):
+    if not shutil.which(kaggle_path) and not os.path.exists(kaggle_path):
         print(f"ERROR: Kaggle executable not found at {kaggle_path}")
         return
 
@@ -25,10 +26,10 @@ def download_datasets():
     covid_path = "data/raw/covid"
     if not os.path.exists(covid_path):
         os.makedirs(covid_path)
-        
+
     try:
         subprocess.run([
-            kaggle_path, "datasets", "download", "-d", datasets["covid-19-radiography"], 
+            kaggle_path, "datasets", "download", "-d", datasets["covid-19-radiography"],
             "-p", covid_path, "--unzip"
         ], check=True)
         print("SUCCESS: COVID-19 Dataset downloaded.")
@@ -40,10 +41,10 @@ def download_datasets():
     nih_path = "data/raw/nih"
     if not os.path.exists(nih_path):
         os.makedirs(nih_path)
-    
+
     try:
         subprocess.run([
-            kaggle_path, "datasets", "download", "-d", datasets["nih-chest-xrays"], 
+            kaggle_path, "datasets", "download", "-d", datasets["nih-chest-xrays"],
             "-p", nih_path, "--unzip"
         ], check=True)
         print("SUCCESS: NIH Dataset downloaded and unzipped.")
