@@ -5,7 +5,6 @@ GPU / device utilities for consistent hardware selection across training
 and inference scripts.  Includes safety features for laptop GPUs.
 """
 import torch
-import platform
 import subprocess
 from utils.logger import get_logger
 
@@ -70,8 +69,8 @@ def get_gpu_temperature() -> float | None:
         )
         if result.returncode == 0:
             return float(result.stdout.strip())
-    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError):
-        pass
+    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError) as exc:
+        log.debug("nvidia-smi temperature unavailable: %s", exc)
     return None
 
 
