@@ -1,0 +1,30 @@
+name: Docker Build & Health Check
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  docker-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t medical-xray-demo:ci .
+
+      - name: Start container and verify Streamlit health endpoint
+        run: |
+          docker run -d --name medical-ci -p 8501:8501 medical-xray-demo:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8501/_stcore/health | grep -q "ok"; then
+              echo "Streamlit container healthy on port 8501!"
+              docker rm -f medical-ci
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs medical-ci
+          docker rm -f medical-ci
+          exit 1
