@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Mapping, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, UnidentifiedImageError
@@ -89,3 +90,58 @@ def classify_probability(pneumonia_prob: float, threshold: float = DEFAULT_THRES
         "threshold": float(threshold),
         "disclaimer": RESEARCH_DISCLAIMER,
     }
+
+
+def validate_prediction_output(
+    probs: Mapping[str, Any],
+    classes: Sequence[str],
+    threshold: float = DEFAULT_THRESHOLD,
+    weights_loaded: bool = True,
+    sum_tolerance: float = 1e-3,
+) -> Dict[str, Any]:
+    """Explicitly validate model output mapping, class ordering, finite probabilities, and Grad-CAM target index.
+
+    Raises ValueError on missing weights, missing/unexpected class names, non-finite or
+    out-of-range probabilities, or probability sum drift beyond ``sum_tolerance``.
+    """
+    if not weights_loaded:
+        raise ValueError("Model weights are not loaded; inference output cannot be trusted.")
+    if not isinstance(probs, Mapping) or not probs:
+        raise ValueError("Model returned an empty or invalid probability mapping.")
+
+    class_list = list(classes)
+    expected_set = set(MEDICAL_CLASS_NAMES)
+    if len(class_list) != len(expected_set) or set(class_list) != expected_set:
+        raise ValueError(f"Unexpected model class list {class_list}; expected {list(MEDICAL_CLASS_NAMES)}.")
+
+    prob_keys = set(probs.keys())
+    if prob_keys != expected_set:
+        raise ValueError(f"Unexpected probability keys {sorted(prob_keys)}; expected {sorted(expected_set)}.")
+
+    parsed: Dict[str, float] = {}
+    for cls_name in expected_set:
+        raw_val = probs[cls_name]
+        if isinstance(raw_val, bool):
+            raise ValueError(f"Probability for '{cls_name}' must be a float, not bool.")
+        try:
+            val = float(raw_val)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Non-numeric probability for '{cls_name}': {raw_val!r}") from exc
+        if not math.isfinite(val):
+            raise ValueError(f"Non-finite probability for '{cls_name}': {val}")
+        if not (0.0 <= val <= 1.0):
+            raise ValueError(f"Probability for '{cls_name}' out of [0, 1] range: {val}")
+        parsed[cls_name] = val
+
+    total_prob = parsed["Normal"] + parsed["Pneumonia"]
+    if abs(total_prob - 1.0) > sum_tolerance:
+        raise ValueError(f"Class probabilities sum to {total_prob:.6f}, exceeding tolerance {sum_tolerance}.")
+
+    decision = classify_probability(parsed["Pneumonia"], threshold=threshold)
+    pred_label = decision["predicted_label"]
+    decision["normal_probability"] = round(parsed["Normal"], 4)
+    decision["pneumonia_probability"] = round(parsed["Pneumonia"], 4)
+    # Always resolve Grad-CAM index from the actual checkpoint class ordering
+    decision["gradcam_class_index"] = class_list.index(pred_label)
+    decision["predicted_class_index"] = class_list.index(pred_label)
+    return decision

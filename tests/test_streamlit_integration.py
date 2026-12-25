@@ -24,7 +24,7 @@ def test_streamlit_app_imports_inference_service():
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "src.inference_service":
             imported.update(alias.name for alias in node.names)
-    assert {"validate_uploaded_image_bytes", "verify_file_sha256", "classify_probability"}.issubset(imported)
+    assert {"validate_uploaded_image_bytes", "verify_file_sha256", "validate_prediction_output"}.issubset(imported)
 
 
 def test_streamlit_sample_and_validation_integration():

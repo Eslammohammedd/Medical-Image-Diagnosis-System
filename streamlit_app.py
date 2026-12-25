@@ -26,7 +26,7 @@ from src.inference_service import (
     DEFAULT_THRESHOLD,
     MAX_UPLOAD_BYTES,
     RESEARCH_DISCLAIMER,
-    classify_probability,
+    validate_prediction_output,
     validate_uploaded_image_bytes,
     verify_file_sha256,
 )
@@ -68,9 +68,7 @@ def load_verified_predictor() -> Tuple[ChestXrayPredictor, GradCAM, str]:
         )
     )
     actual_sha = verify_file_sha256(local_path, EXPECTED_SHA256)
-    predictor = ChestXrayPredictor(model_path=str(local_path), device="cpu")
-    if not predictor.weights_loaded:
-        raise RuntimeError("Weights downloaded but failed to load into DenseNet121.")
+    predictor = ChestXrayPredictor(model_path=str(local_path), device="cpu", require_weights=True)
     target_layer = predictor.model.features.denseblock4
     gradcam = GradCAM(predictor.model, target_layer)
     return predictor, gradcam, actual_sha
@@ -119,8 +117,11 @@ def render_app() -> None:
             f"Verified DenseNet121 weights loaded on CPU (`SHA-256: {verified_sha[:12]}...`, "
             f"threshold: {DEFAULT_THRESHOLD:.4f})."
         )
-    except Exception as exc:
-        st.error(f"Model weights unavailable in this session: {exc}")
+    except Exception:
+        st.error(
+            "Model weights are not configured in this session. Configure a valid read-only "
+            "`HF_TOKEN` in Streamlit Secrets to enable live DenseNet121 inference."
+        )
         st.info(
             "Inference is disabled until verified DenseNet121 weights are loaded (no fake predictions are ever generated). "
             "You can still inspect input validation and sample phantoms below."
@@ -166,17 +167,28 @@ def render_app() -> None:
         disabled=(predictor is None or input_image is None),
     )
     if run_clicked and predictor is not None and gradcam is not None and input_image is not None:
-        t0 = time.perf_counter()
-        probs = predictor.predict(input_image)
-        pneumonia_prob = float(probs.get("Pneumonia", 0.0))
-        decision = classify_probability(pneumonia_prob, threshold=threshold)
-        pred_label = decision["predicted_label"]
-        pred_idx = decision["predicted_class_index"]
+        try:
+            t0 = time.perf_counter()
+            probs = predictor.predict(input_image)
+            decision = validate_prediction_output(
+                probs=probs,
+                classes=predictor.classes,
+                threshold=threshold,
+                weights_loaded=predictor.weights_loaded,
+            )
+            pred_label = decision["predicted_label"]
+            pred_idx = decision["gradcam_class_index"]
 
-        tensor = predictor.transform(input_image.convert("RGB")).unsqueeze(0).to(predictor.device)
-        heatmap = gradcam.generate(tensor, class_idx=pred_idx)
-        overlay = overlay_heatmap(input_image.resize((224, 224)), heatmap)
-        latency_ms = (time.perf_counter() - t0) * 1000.0
+            tensor = predictor.transform(input_image.convert("RGB")).unsqueeze(0).to(predictor.device)
+            heatmap = gradcam.generate(tensor, class_idx=pred_idx)
+            overlay = overlay_heatmap(input_image.resize((224, 224)), heatmap)
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+        except ValueError as exc:
+            st.error(f"Prediction validation error: {exc}")
+            return
+        except Exception:
+            st.error("An internal inference error occurred while processing this image. Please try another image.")
+            return
 
         c1, c2 = st.columns(2)
         with c1:
