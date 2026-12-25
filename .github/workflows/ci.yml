@@ -18,7 +18,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - name: Install test dependencies
-        run: pip install numpy pillow scikit-learn pyyaml pytest
+        run: pip install numpy pandas pillow scikit-learn pyyaml streamlit huggingface_hub pytest
       - name: Compile Python
         run: python -m compileall -q .
       - name: Repo hygiene check

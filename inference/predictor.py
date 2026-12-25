@@ -20,7 +20,7 @@ class ChestXrayPredictor:
     applies the checkpoint's validation-selected threshold for binary models.
     """
 
-    def __init__(self, model_path: Optional[str] = None, device=None):
+    def __init__(self, model_path: Optional[str] = None, device=None, require_weights: bool = False):
         self.device = (
             torch.device(device)
             if device is not None
@@ -86,6 +86,8 @@ class ChestXrayPredictor:
 
         self.model.to(self.device)
         self.model.eval()
+        if require_weights and not self.weights_loaded:
+            raise RuntimeError("Trained model weights are required but were not loaded.")
         self.transform = get_transforms(is_train=False)
 
     def _load_rgb_image(self, image_source) -> Image.Image:
