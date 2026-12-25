@@ -1,0 +1,27 @@
+{
+  "run_id": "clean_val_v2",
+  "model": "DenseNet121 (Transfer Learning, 224x224)",
+  "dataset": "PneumoniaMNIST (MedMNIST v2, CC BY 4.0)",
+  "checkpoint_sha256": "7ff230e5598027c11d34c63923eb33170e48fca3275da3675bf8b4fe58c5103f",
+  "validation_clean_size": 516,
+  "removed_train_val_exact_md5_duplicates": 8,
+  "patient_id_available": false,
+  "calibrated_threshold": 0.4795,
+  "threshold_selection_method": "Youden's J on deduplicated validation split (clean_val=516)",
+  "held_out_test_size": 624,
+  "confusion_matrix": {
+    "TN": 195,
+    "FP": 39,
+    "FN": 2,
+    "TP": 388
+  },
+  "metrics": {
+    "auroc": 0.9899,
+    "accuracy_pct": 93.43,
+    "recall_sensitivity_pct": 99.49,
+    "specificity_pct": 83.33,
+    "precision_pct": 90.87,
+    "f1_pct": 94.98
+  },
+  "notes": "AUROC (0.9899) comes from continuous test probabilities on NVIDIA L4 clean_val_v2 run; Accuracy, Recall, Specificity, Precision, and F1 match exact recomputation from [[195, 39], [2, 388]] (N=624)."
+}

@@ -21,7 +21,8 @@ models/weights/*.pth
 
 # Logs & Results
 logs/
-results/
+results/*
+!results/verified_evaluation_metrics.json
 *.log
 
 # IDE & OS
