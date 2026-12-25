@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import math
 from pathlib import Path
 from typing import Any, Dict, Mapping, Sequence, Tuple
@@ -145,3 +146,12 @@ def validate_prediction_output(
     decision["gradcam_class_index"] = class_list.index(pred_label)
     decision["predicted_class_index"] = class_list.index(pred_label)
     return decision
+
+
+def load_verified_evaluation_metrics(repo_root: Path | None = None) -> Dict[str, Any]:
+    """Load canonical machine-readable evaluation metrics from ``results/verified_evaluation_metrics.json``."""
+    base = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent
+    metrics_path = base / "results" / "verified_evaluation_metrics.json"
+    if not metrics_path.is_file():
+        raise FileNotFoundError(f"Canonical metrics artifact not found: {metrics_path}")
+    return json.loads(metrics_path.read_text(encoding="utf-8"))

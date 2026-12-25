@@ -65,3 +65,16 @@ def test_threshold_boundary_conditions():
     )
     assert at_thresh["predicted_label"] == "Pneumonia"
     assert below_thresh["predicted_label"] == "Normal"
+
+
+def test_canonical_verified_evaluation_metrics_consistency():
+    from src.inference_service import load_verified_evaluation_metrics
+
+    data = load_verified_evaluation_metrics()
+    cm = data["confusion_matrix"]
+    total = cm["TN"] + cm["FP"] + cm["FN"] + cm["TP"]
+    assert total == data["held_out_test_size"] == 624
+    assert round((cm["TN"] + cm["TP"]) / total * 100.0, 2) == data["metrics"]["accuracy_pct"]
+    assert round(cm["TP"] / (cm["TP"] + cm["FN"]) * 100.0, 2) == data["metrics"]["recall_sensitivity_pct"]
+    assert round(cm["TN"] / (cm["TN"] + cm["FP"]) * 100.0, 2) == data["metrics"]["specificity_pct"]
+    assert data["metrics"]["auroc"] == 0.9899
