@@ -65,3 +65,58 @@ def test_threshold_boundary_conditions():
     )
     assert at_thresh["predicted_label"] == "Pneumonia"
     assert below_thresh["predicted_label"] == "Normal"
+
+
+def test_canonical_verified_evaluation_metrics_consistency():
+    from src.inference_service import load_verified_evaluation_metrics
+
+    data = load_verified_evaluation_metrics()
+    cm = data["confusion_matrix"]
+    total = cm["TN"] + cm["FP"] + cm["FN"] + cm["TP"]
+    assert total == data["held_out_test_size"] == 624
+    assert round((cm["TN"] + cm["TP"]) / total * 100.0, 2) == data["metrics"]["accuracy_pct"]
+    assert round(cm["TP"] / (cm["TP"] + cm["FN"]) * 100.0, 2) == data["metrics"]["recall_sensitivity_pct"]
+    assert round(cm["TN"] / (cm["TN"] + cm["FP"]) * 100.0, 2) == data["metrics"]["specificity_pct"]
+    assert data["metrics"]["auroc"] == 0.9899
+
+
+def test_canonical_metrics_loader_error_cases(tmp_path):
+    from src.inference_service import load_verified_evaluation_metrics
+
+    # Missing artifact
+    with pytest.raises(FileNotFoundError):
+        load_verified_evaluation_metrics(tmp_path)
+
+    res_dir = tmp_path / "results"
+    res_dir.mkdir()
+    mfile = res_dir / "verified_evaluation_metrics.json"
+
+    # Invalid JSON
+    mfile.write_text("{not valid json", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid JSON"):
+        load_verified_evaluation_metrics(tmp_path)
+
+    # Missing required fields
+    mfile.write_text('{"run_id": "x"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing required top-level"):
+        load_verified_evaluation_metrics(tmp_path)
+
+    # Incorrect confusion matrix total
+    mfile.write_text(
+        '{"run_id":"x","calibrated_threshold":0.5,"held_out_test_size":624,'
+        '"confusion_matrix":{"TN":10,"FP":1,"FN":1,"TP":10},'
+        '"metrics":{"auroc":0.9,"accuracy_pct":90,"recall_sensitivity_pct":90,"specificity_pct":90,"precision_pct":90,"f1_pct":90}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="does not match held_out_test_size"):
+        load_verified_evaluation_metrics(tmp_path)
+
+    # Invalid probability range
+    mfile.write_text(
+        '{"run_id":"x","calibrated_threshold":1.5,"held_out_test_size":22,'
+        '"confusion_matrix":{"TN":10,"FP":1,"FN":1,"TP":10},'
+        '"metrics":{"auroc":1.2,"accuracy_pct":90,"recall_sensitivity_pct":90,"specificity_pct":90,"precision_pct":90,"f1_pct":90}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Invalid probability range"):
+        load_verified_evaluation_metrics(tmp_path)

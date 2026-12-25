@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import math
 from pathlib import Path
 from typing import Any, Dict, Mapping, Sequence, Tuple
@@ -145,3 +146,39 @@ def validate_prediction_output(
     decision["gradcam_class_index"] = class_list.index(pred_label)
     decision["predicted_class_index"] = class_list.index(pred_label)
     return decision
+
+
+def load_verified_evaluation_metrics(repo_root: Path | None = None) -> Dict[str, Any]:
+    """Load and validate canonical evaluation metrics from ``results/verified_evaluation_metrics.json``."""
+    base = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parent.parent
+    metrics_path = base / "results" / "verified_evaluation_metrics.json"
+    if not metrics_path.is_file():
+        raise FileNotFoundError(f"Canonical metrics artifact not found: {metrics_path}")
+    try:
+        data = json.loads(metrics_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in canonical metrics artifact: {exc}") from exc
+
+    required_top = {"run_id", "calibrated_threshold", "held_out_test_size", "confusion_matrix", "metrics"}
+    missing_top = required_top - set(data.keys())
+    if missing_top:
+        raise ValueError(f"Missing required top-level fields in metrics artifact: {sorted(missing_top)}")
+
+    cm = data["confusion_matrix"]
+    if not isinstance(cm, dict) or set(cm.keys()) != {"TN", "FP", "FN", "TP"}:
+        raise ValueError("confusion_matrix must contain exact keys TN, FP, FN, TP.")
+    cm_total = int(cm["TN"]) + int(cm["FP"]) + int(cm["FN"]) + int(cm["TP"])
+    if cm_total != int(data["held_out_test_size"]) or cm_total <= 0:
+        raise ValueError(f"Confusion matrix total ({cm_total}) does not match held_out_test_size ({data['held_out_test_size']}).")
+
+    metrics = data["metrics"]
+    required_metrics = {"auroc", "accuracy_pct", "recall_sensitivity_pct", "specificity_pct", "precision_pct", "f1_pct"}
+    missing_m = required_metrics - set(metrics.keys())
+    if missing_m:
+        raise ValueError(f"Missing required metric fields: {sorted(missing_m)}")
+
+    auroc = float(metrics["auroc"])
+    thresh = float(data["calibrated_threshold"])
+    if not (0.0 <= auroc <= 1.0) or not (0.0 <= thresh <= 1.0):
+        raise ValueError(f"Invalid probability range: auroc={auroc}, calibrated_threshold={thresh}")
+    return data
