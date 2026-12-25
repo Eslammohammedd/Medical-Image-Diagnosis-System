@@ -75,7 +75,7 @@ CLINICAL_CSS = """
     border-left: 4px solid #B45309 !important;
   }
   div[data-testid="stAlert"] p, div[data-testid="stAlert"] span, div[data-testid="stAlert"] strong, div[data-testid="stAlert"] code {
-    color: #0F172A !important;
+    color: #F8FAFC !important;
   }
 </style>
 """
