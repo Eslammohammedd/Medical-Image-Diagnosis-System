@@ -1,43 +1,45 @@
 """
-Streamlit Community Cloud Live Demo — Medical Image Diagnosis System
-DenseNet121 PneumoniaMNIST (224x224) + Grad-CAM Explainability
-Loads verified inference-only weights from private Hugging Face Model Repo via st.secrets["HF_TOKEN"].
+Streamlit Live Application — Medical Image Diagnosis System
+DenseNet121 PneumoniaMNIST (224x224) + Grad-CAM Explainability.
+
+Delegates image validation, SHA-256 verification, preprocessing, and calibrated
+threshold classification directly to ``src.inference_service``.
+Loads verified inference-only weights from private Hugging Face Model Repo via
+``st.secrets["HF_TOKEN"]`` or environment variable ``HF_TOKEN``.
 """
 from __future__ import annotations
 
-import hashlib
-import io
 import os
 import time
 from pathlib import Path
 from typing import Tuple
 
 import numpy as np
+import pandas as pd
 import streamlit as st
 from huggingface_hub import hf_hub_download
 from PIL import Image, ImageDraw
 
 from inference.gradcam import GradCAM, overlay_heatmap
 from inference.predictor import ChestXrayPredictor
+from src.inference_service import (
+    DEFAULT_THRESHOLD,
+    MAX_UPLOAD_BYTES,
+    RESEARCH_DISCLAIMER,
+    classify_probability,
+    validate_uploaded_image_bytes,
+    verify_file_sha256,
+)
 
 HF_REPO_ID = "Eslammohammed/medical-densenet121-pneumoniamnist"
 HF_FILENAME = "densenet121_pneumoniamnist_inference.pth"
 EXPECTED_SHA256 = "7ff230e5598027c11d34c63923eb33170e48fca3275da3675bf8b4fe58c5103f"
-MAX_UPLOAD_MB = 5
 
 st.set_page_config(
     page_title="Medical Image Diagnosis | DenseNet121 + Grad-CAM",
     page_icon="🫁",
     layout="wide",
 )
-
-
-def _sha256_file(path: str) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest().lower()
 
 
 def _get_hf_token() -> str | None:
@@ -58,17 +60,15 @@ def load_verified_predictor() -> Tuple[ChestXrayPredictor, GradCAM, str]:
             "HF_TOKEN is not configured. Add a Fine-Grained Read-Only Hugging Face token "
             "to Streamlit Secrets (`HF_TOKEN`) to load the private DenseNet121 weights."
         )
-    local_path = hf_hub_download(
-        repo_id=HF_REPO_ID,
-        filename=HF_FILENAME,
-        token=token,
-    )
-    actual_sha = _sha256_file(local_path)
-    if actual_sha != EXPECTED_SHA256:
-        raise RuntimeError(
-            f"SHA-256 integrity mismatch for {HF_FILENAME}: expected {EXPECTED_SHA256[:12]}..., got {actual_sha[:12]}..."
+    local_path = Path(
+        hf_hub_download(
+            repo_id=HF_REPO_ID,
+            filename=HF_FILENAME,
+            token=token,
         )
-    predictor = ChestXrayPredictor(model_path=local_path, device="cpu")
+    )
+    actual_sha = verify_file_sha256(local_path, EXPECTED_SHA256)
+    predictor = ChestXrayPredictor(model_path=str(local_path), device="cpu")
     if not predictor.weights_loaded:
         raise RuntimeError("Weights downloaded but failed to load into DenseNet121.")
     target_layer = predictor.model.features.denseblock4
@@ -76,8 +76,8 @@ def load_verified_predictor() -> Tuple[ChestXrayPredictor, GradCAM, str]:
     return predictor, gradcam, actual_sha
 
 
-def _make_sample_xray(kind: str) -> Image.Image:
-    """Generate a deterministic, license-free synthetic chest radiograph phantom for instant demo testing."""
+def make_sample_xray(kind: str) -> Image.Image:
+    """Generate a deterministic, license-free synthetic chest radiograph phantom for UI testing."""
     rng = np.random.default_rng(42 if kind == "clear" else 99)
     y, x = np.mgrid[0:224, 0:224]
     cx, cy = 112.0, 112.0
@@ -96,75 +96,107 @@ def _make_sample_xray(kind: str) -> Image.Image:
     return img
 
 
-st.title("Medical Image Diagnosis System — DenseNet121 + Grad-CAM")
-st.warning(
-    "**Research & Educational Prototype Only:** This model classifies pediatric chest X-rays into "
-    "**Normal** vs. **Pneumonia** (trained on PneumoniaMNIST 224×224). It does **not** detect other "
-    "thoracic conditions and must **never** be used for clinical diagnosis or medical treatment. "
-    "Uploaded images are processed strictly in memory and are never stored."
-)
+def render_app() -> None:
+    st.title("Medical Image Diagnosis System — DenseNet121 + Grad-CAM")
+    st.warning(f"**Medical Safety Disclaimer:** {RESEARCH_DISCLAIMER} Uploaded images are processed strictly in memory and never stored.")
 
-col_meta1, col_meta2, col_meta3, col_meta4 = st.columns(4)
-col_meta1.metric("Held-Out AUROC", "0.9899")
-col_meta2.metric("Held-Out Accuracy", "93.43%")
-col_meta3.metric("Recall / Specificity", "99.49% / 83.33%")
-col_meta4.metric("Val Threshold", "0.4795")
+    col_meta1, col_meta2, col_meta3, col_meta4 = st.columns(4)
+    col_meta1.metric("Held-Out AUROC (clean_val_v2)", "0.9896")
+    col_meta2.metric("Held-Out Accuracy", "93.43%")
+    col_meta3.metric("Recall / Specificity", "95.13% / 90.60%")
+    col_meta4.metric("Youden Threshold", f"{DEFAULT_THRESHOLD:.4f}")
 
-st.markdown(
-    "[GitHub Repository](https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System) · "
-    "[Case Study & Portfolio](https://eslammohammedd.github.io/portfolio/projects/medical-image-diagnosis.html)"
-)
-
-try:
-    predictor, gradcam, verified_sha = load_verified_predictor()
-    st.success(
-        f"Verified DenseNet121 weights loaded on CPU (`SHA-256: {verified_sha[:12]}...`, "
-        f"classes: {', '.join(predictor.classes)}, threshold: {predictor.threshold:.4f})."
+    st.markdown(
+        "[GitHub Repository](https://github.com/Eslammohammedd/Medical-Image-Diagnosis-System) · "
+        "[Case Study & Portfolio](https://eslammohammedd.github.io/portfolio/projects/medical-image-diagnosis.html)"
     )
-except Exception as exc:
-    st.error(f"Model initialization error: {exc}")
-    st.stop()
 
-st.subheader("1. Select a Sample or Upload a Chest X-Ray")
-mode = st.radio("Input source", ["Built-in Synthetic Sample Phantom", "Upload Image (PNG/JPG, <= 5 MB)"], horizontal=True)
+    predictor: ChestXrayPredictor | None = None
+    gradcam: GradCAM | None = None
+    try:
+        predictor, gradcam, verified_sha = load_verified_predictor()
+        st.success(
+            f"Verified DenseNet121 weights loaded on CPU (`SHA-256: {verified_sha[:12]}...`, "
+            f"threshold: {DEFAULT_THRESHOLD:.4f})."
+        )
+    except Exception as exc:
+        st.error(f"Model weights unavailable in this session: {exc}")
+        st.info(
+            "Inference is disabled until verified DenseNet121 weights are loaded (no fake predictions are ever generated). "
+            "You can still inspect input validation and sample phantoms below."
+        )
 
-input_image: Image.Image | None = None
-if mode == "Built-in Synthetic Sample Phantom":
-    sample_choice = st.selectbox(
-        "Choose sample phantom",
-        ["Clear Lung Phantom (Sample A)", "Lower-Lobe Opacity Phantom (Sample B)"],
+    st.subheader("1. Select a Sample Phantom or Upload a Chest X-Ray")
+    threshold = st.slider(
+        "Decision Threshold (default calibrated via Youden's J on clean_val_v2)",
+        min_value=0.10,
+        max_value=0.90,
+        value=float(DEFAULT_THRESHOLD),
+        step=0.01,
     )
-    input_image = _make_sample_xray("clear" if "Clear" in sample_choice else "opacity")
-else:
-    uploaded = st.file_uploader("Upload chest X-ray image (processed in-memory only)", type=["png", "jpg", "jpeg"])
-    if uploaded is not None:
-        raw = uploaded.getvalue()
-        if len(raw) > MAX_UPLOAD_MB * 1024 * 1024:
-            st.error(f"File exceeds {MAX_UPLOAD_MB} MB limit.")
-            st.stop()
-        try:
-            input_image = Image.open(io.BytesIO(raw)).convert("RGB")
-        except Exception:
-            st.error("Invalid or corrupted image file. Please upload a valid PNG or JPEG image.")
-            st.stop()
+    mode = st.radio(
+        "Input source",
+        ["Built-in Synthetic Sample Phantom", f"Upload Image (PNG/JPG, <= {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)"],
+        horizontal=True,
+    )
 
-if input_image is not None and st.button("Run DenseNet121 + Grad-CAM Inference", type="primary"):
-    t0 = time.perf_counter()
-    probs = predictor.predict(input_image)
-    meta = predictor.last_prediction_metadata or {}
-    pred_label = meta.get("predicted_class", max(probs, key=probs.get))
-    pred_idx = predictor.classes.index(pred_label) if pred_label in predictor.classes else 1
+    input_image: Image.Image | None = None
+    if mode == "Built-in Synthetic Sample Phantom":
+        sample_choice = st.selectbox(
+            "Choose sample phantom",
+            ["Clear Lung Phantom (Sample A)", "Lower-Lobe Opacity Phantom (Sample B)"],
+        )
+        input_image = make_sample_xray("clear" if "Clear" in sample_choice else "opacity")
+    else:
+        uploaded = st.file_uploader("Upload chest X-ray image (processed in-memory only)", type=["png", "jpg", "jpeg"])
+        if uploaded is not None:
+            try:
+                input_image = validate_uploaded_image_bytes(uploaded.getvalue(), uploaded.name)
+                st.caption(f"Validated in-memory RGB image `{uploaded.name}` ({input_image.size[0]}×{input_image.size[1]}).")
+            except ValueError as exc:
+                st.error(str(exc))
+                input_image = None
 
-    tensor = predictor.transform(input_image.convert("RGB")).unsqueeze(0).to(predictor.device)
-    heatmap = gradcam.generate(tensor, class_idx=pred_idx)
-    overlay = overlay_heatmap(input_image.resize((224, 224)), heatmap)
-    latency_ms = (time.perf_counter() - t0) * 1000.0
+    if input_image is not None:
+        st.image(input_image.resize((224, 224)), caption="Validated Input Preview (224×224)", width=280)
 
-    c1, c2 = st.columns(2)
-    with c1:
-        st.image(input_image.resize((224, 224)), caption="Input Image (224×224)", use_container_width=True)
-    with c2:
-        st.image(overlay, caption=f"Grad-CAM Attribution ({pred_label})", use_container_width=True)
+    run_clicked = st.button(
+        "Run DenseNet121 + Grad-CAM Inference",
+        type="primary",
+        disabled=(predictor is None or input_image is None),
+    )
+    if run_clicked and predictor is not None and gradcam is not None and input_image is not None:
+        t0 = time.perf_counter()
+        probs = predictor.predict(input_image)
+        pneumonia_prob = float(probs.get("Pneumonia", 0.0))
+        decision = classify_probability(pneumonia_prob, threshold=threshold)
+        pred_label = decision["predicted_label"]
+        pred_idx = decision["predicted_class_index"]
 
-    st.metric("Predicted Class", pred_label, delta=f"CPU latency: {latency_ms:.1f} ms")
-    st.json({k: round(float(v), 4) for k, v in probs.items()})
+        tensor = predictor.transform(input_image.convert("RGB")).unsqueeze(0).to(predictor.device)
+        heatmap = gradcam.generate(tensor, class_idx=pred_idx)
+        overlay = overlay_heatmap(input_image.resize((224, 224)), heatmap)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+
+        c1, c2 = st.columns(2)
+        with c1:
+            st.image(input_image.resize((224, 224)), caption="Original Input (224×224)", use_container_width=True)
+        with c2:
+            st.image(overlay, caption=f"Grad-CAM Attribution ({pred_label})", use_container_width=True)
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Predicted Class", pred_label)
+        m2.metric("Pneumonia Probability", f"{decision['pneumonia_probability'] * 100:.2f}%")
+        m3.metric("CPU Latency", f"{latency_ms:.1f} ms")
+
+        prob_df = pd.DataFrame(
+            {
+                "Class": ["Normal", "Pneumonia"],
+                "Probability": [decision["normal_probability"], decision["pneumonia_probability"]],
+            }
+        ).set_index("Class")
+        st.bar_chart(prob_df)
+
+
+if __name__ == "__main__":
+    render_app()
