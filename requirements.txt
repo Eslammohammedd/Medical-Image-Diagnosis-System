@@ -8,7 +8,7 @@ timm>=0.9.12                  # Vision Transformers (ViT)
 
 # ── Image Processing ──────────────────────────────────────────────────────────
 pillow>=10.1.0
-opencv-python>=4.8.1.78
+opencv-python-headless>=4.8.1.78
 numpy>=1.26.2
 
 # ── AI APIs ──────────────────────────────────────────────────────────────────
